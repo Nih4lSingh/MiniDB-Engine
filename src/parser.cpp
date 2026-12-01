@@ -158,16 +158,61 @@ namespace minidb {
 
 
         if(type == "create"){
-            if(i >= end || tokens[i].text != "table" || 
+            if(i >= end || (tokens[i].text != "table" && tokens[i].text != "index") || 
             tokens[i].kind != TokenKind::Identifier){
-                throw ParseError(i, "Expected TABLE after CREATE");
+                throw ParseError(i, "Expected TABLE/INDEX after CREATE");
             }
-            i++;
+            CreateStatement create;
+            if(tokens[i].text == "index"){
+                create.TreeIndex = true;
+                i++;
+                if(i >= end || tokens[i].kind != TokenKind::Identifier){
+                    throw ParseError(i, "Expected index name after CREATE INDEX");
+                }
+                create.indexName = tokens[i++].text;
+                if(i >= end || tokens[i].text != "on" || tokens[i].kind != TokenKind::Identifier){
+                    throw ParseError(i, "Expected ON after index name");
+                }
+                i++;
+                if(i >= end || tokens[i].kind != TokenKind::Identifier){
+                    throw ParseError(i, "Expected table name after ON");
+                }
+                create.tableName = tokens[i++].text;
+                if(i >= end || tokens[i].kind != TokenKind::LeftParen){
+                    throw ParseError(i, "Expected ( after table name");
+                }
+                i++;
+                for(;;){
+                    if(i >= end || tokens[i].kind != TokenKind::Identifier){
+                        throw ParseError(i, "Expected column name in index definition");
+                    }
+                    create.indexColumns.push_back(tokens[i++].text);
+                    if(i >= end || (tokens[i].kind != TokenKind::Comma && tokens[i].kind != TokenKind::RightParen)){
+                        throw ParseError(i, "Expected , or ) after column name in index definition");
+                    }
+                    if(tokens[i].kind == TokenKind::RightParen ){
+                        i++;
+                        break;
+                    }
+                    i++;
+                }
+                if(i != end){
+                    throw ParseError(i - 1, "Unexpected token after CREATE INDEX statement");
+                }
+                if(create.indexColumns.empty()){
+                    throw ParseError(i - 1, "Expected at least one column in index definition");
+                }
+                Statement result{};
+                result.kind = Statement::Kind::CreateTable;
+                result.create = create;
+                return result;
+            }
 
+            i++;
             if(i >= end || tokens[i].kind != TokenKind::Identifier){
                 throw ParseError(i, "Expected table name after CREATE TABLE");
             }
-            CreateStatement create;
+            
             create.tableName = tokens[i++].text;
             if(i >= end || tokens[i].kind != TokenKind::LeftParen){
                 throw ParseError(i, "Expected ( after table name");

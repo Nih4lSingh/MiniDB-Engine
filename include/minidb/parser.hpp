@@ -20,6 +20,9 @@ namespace minidb {
     struct CreateStatement {
         std::string tableName;
         std::vector<ColumnDefinition> columns;
+        bool TreeIndex = false;
+        std::string indexName;
+        std::vector<std::string> indexColumns;
     };
 
     struct InsertStatement {
