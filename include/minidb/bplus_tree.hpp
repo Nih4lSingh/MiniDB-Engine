@@ -30,10 +30,11 @@ namespace minidb {
             std::vector<std::unique_ptr<Node>> children;
 
             Node* nextLeaf = nullptr;
+            Node* parent = nullptr;
         };
 
         static constexpr std::size_t maxKeys = 3;
 
-        std::unique_ptr<Node> root_;
+        std::unique_ptr<Node> root_; 
     };
 }
