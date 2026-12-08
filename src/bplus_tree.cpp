@@ -58,40 +58,90 @@ namespace minidb{
             return;
         }
 
-        set<Key> temp(current->keys.begin(), current->keys.end());
-        temp.insert(key);
+        vector<Key> allKeys = current->keys;
 
-        vector<Key> allKeys(temp.begin(), temp.end());
+        allKeys.insert(allKeys.begin() + RowIdx, key);
         size_t splitIndex = allKeys.size() / 2;
-
-        vector<Key> left(allKeys.begin(), allKeys.begin() + splitIndex);
-        vector<Key> right(allKeys.begin() + splitIndex, allKeys.end());
-
+        
         vector<vector<RowId>> allRowIds = current->rowIds;
         allRowIds.insert(allRowIds.begin() + RowIdx, vector<RowId>{rowId});
 
-        Key separator = right.front();
+        Key separator = allKeys[splitIndex];
 
-        auto newNode = make_unique<Node>(true);
-        newNode->keys = right;
-        newNode->rowIds.assign(allRowIds.begin() + splitIndex, allRowIds.end());
+        auto rightLeaf = make_unique<Node>(true);
+        rightLeaf->rowIds.assign(allRowIds.begin() + splitIndex, allRowIds.end());
+        rightLeaf->keys.assign(allKeys.begin() + splitIndex, allKeys.end());
 
-        auto newRoot = make_unique<Node>(false);
-        newRoot->keys.push_back(separator);
-
-        current->keys = left;
+        current->keys.assign(allKeys.begin(), allKeys.begin() + splitIndex);
         current->rowIds.assign(allRowIds.begin(), allRowIds.begin() + splitIndex);
 
-        current->parent = newRoot.get();
-        newNode->parent = newRoot.get();
 
-        newNode->nextLeaf = current->nextLeaf;
-        current->nextLeaf = newNode.get();
+        rightLeaf->nextLeaf = current->nextLeaf;
+        current->nextLeaf = rightLeaf.get();
 
-        newRoot->children.push_back(move(root_));
-        newRoot->children.push_back(move(newNode));
+        Node *parent = current->parent;
+        if(parent == nullptr){
+            auto newRoot = make_unique<Node>(false);
+            newRoot->keys.push_back(separator);
 
-        root_ = move(newRoot);
-        root_->parent = nullptr;
+            current->parent = newRoot.get();
+            rightLeaf->parent = newRoot.get();
+
+            newRoot->children.push_back(move(root_));
+            newRoot->children.push_back(move(rightLeaf));
+
+            root_ = move(newRoot);
+        } else {
+            insertIntoParent(parent, separator, move(rightLeaf));
+        }
+    }
+
+    void BPlusTree::insertIntoParent(Node* parent, Key separator, std::unique_ptr<Node> rightChild){
+
+        auto pos = upper_bound(parent->keys.begin(), parent->keys.end(), separator);
+        size_t index = static_cast<size_t>(distance(parent->keys.begin(), pos));
+        parent->keys.insert(pos, separator);
+
+        rightChild->parent = parent;
+        parent->children.insert(parent->children.begin() + index + 1, move(rightChild));
+
+        if(parent->keys.size() > BPlusTree::maxKeys){
+            set<Key> temp(parent->keys.begin(), parent->keys.end());
+            vector<Key> allKeys(temp.begin(), temp.end());
+            size_t splitIndex = allKeys.size() / 2;
+
+            Key newSeparator = allKeys[splitIndex];
+
+            auto newRight = make_unique<Node>(false);
+            newRight->keys = vector<Key>(parent->keys.begin() + splitIndex + 1, parent->keys.end());
+            
+            for (size_t i = splitIndex + 1; i < parent->children.size(); ++i) {
+                parent->children[i]->parent = newRight.get();
+                newRight->children.push_back(move(parent->children[i]));
+            }
+
+            for(auto& child : newRight->children){
+                child->parent = newRight.get();
+            }
+
+            parent->keys = vector<Key>(parent->keys.begin(), parent->keys.begin() + splitIndex);
+            parent->children.resize(splitIndex + 1);
+
+            if(parent->parent == nullptr){
+                auto newRoot = make_unique<Node>(false);
+                newRoot->keys.push_back(newSeparator);
+
+                parent->parent = newRoot.get();
+                newRight->parent = newRoot.get();
+
+                newRoot->children.push_back(move(root_));
+                newRoot->children.push_back(move(newRight));
+
+                root_ = move(newRoot);
+                root_->parent = nullptr;
+            } else {
+                insertIntoParent(parent->parent, newSeparator, move(newRight));
+            }
+        }
     }
 }

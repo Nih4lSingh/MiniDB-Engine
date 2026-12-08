@@ -14,9 +14,8 @@ namespace minidb {
         BPlusTree();
 
         void insert(Key key, RowId rowId);
-
         std::vector<RowId> findEqual(Key key) const;
-
+       
     private:
         struct Node {
             explicit Node(bool isLeafNode)
@@ -36,5 +35,8 @@ namespace minidb {
         static constexpr std::size_t maxKeys = 3;
 
         std::unique_ptr<Node> root_; 
+
+        void insertIntoParent(Node* parent, Key separator, std::unique_ptr<Node> rightChild);
+
     };
 }
