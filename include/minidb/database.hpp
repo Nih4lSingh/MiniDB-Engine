@@ -1,6 +1,7 @@
 #pragma once
 
 #include <minidb/parser.hpp>
+#include <minidb/bplus_tree.hpp>
 
 #include <vector>
 #include <map>
@@ -11,6 +12,9 @@ namespace minidb{
     struct Table {
         std::vector<ColumnDefinition> columns;
         std::vector<std::vector<Token>> rows;
+        std::size_t rowcount=0;
+        std::map<std::string,std::string> indexColumnMap;
+        std::map<std::string, unique_ptr<BPlusTree>> indexes;
     };
     class ExecutionError : public std::runtime_error {
     public:
@@ -19,7 +23,8 @@ namespace minidb{
 
     class Database {
     public:
-        void createTable(const CreateStatement& statement);
+        void createTable(const CreateTableStatement& statement);
+        void createIndex(const CreateIndexStatement& statement);
         void insertTable(const InsertStatement& statement);
         void selectTable(const SelectStatement& statement);
         void save(const std::string& filePath) const;

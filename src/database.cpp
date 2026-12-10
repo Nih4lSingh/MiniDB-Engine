@@ -230,11 +230,11 @@ namespace minidb {
                 TABLE.rows.push_back(ROW);
             }
 
-            tables_[tableName] = TABLE;
+            tables_[tableName] = std::move(TABLE);
         }
     }
 
-    void Database::createTable(const CreateStatement& statement) {
+    void Database::createTable(const CreateTableStatement& statement) {
         if (tables_.find(statement.tableName) != tables_.end()) {
             throw ExecutionError("Table already exists: " + statement.tableName);
         }

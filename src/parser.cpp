@@ -162,14 +162,13 @@ namespace minidb {
             tokens[i].kind != TokenKind::Identifier){
                 throw ParseError(i, "Expected TABLE/INDEX after CREATE");
             }
-            CreateStatement create;
             if(tokens[i].text == "index"){
-                create.TreeIndex = true;
+                CreateIndexStatement createIdx;
                 i++;
                 if(i >= end || tokens[i].kind != TokenKind::Identifier){
                     throw ParseError(i, "Expected index name after CREATE INDEX");
                 }
-                create.indexName = tokens[i++].text;
+                createIdx.indexName = tokens[i++].text;
                 if(i >= end || tokens[i].text != "on" || tokens[i].kind != TokenKind::Identifier){
                     throw ParseError(i, "Expected ON after index name");
                 }
@@ -177,43 +176,37 @@ namespace minidb {
                 if(i >= end || tokens[i].kind != TokenKind::Identifier){
                     throw ParseError(i, "Expected table name after ON");
                 }
-                create.tableName = tokens[i++].text;
+                createIdx.tableName = tokens[i++].text;
                 if(i >= end || tokens[i].kind != TokenKind::LeftParen){
                     throw ParseError(i, "Expected ( after table name");
                 }
                 i++;
-                for(;;){
-                    if(i >= end || tokens[i].kind != TokenKind::Identifier){
-                        throw ParseError(i, "Expected column name in index definition");
-                    }
-                    create.indexColumns.push_back(tokens[i++].text);
-                    if(i >= end || (tokens[i].kind != TokenKind::Comma && tokens[i].kind != TokenKind::RightParen)){
-                        throw ParseError(i, "Expected , or ) after column name in index definition");
-                    }
-                    if(tokens[i].kind == TokenKind::RightParen ){
-                        i++;
-                        break;
-                    }
-                    i++;
+                if(i >= end || tokens[i].kind != TokenKind::Identifier){
+                    throw ParseError(i, "Expected column name in index definition");
                 }
+                createIdx.indexColumn=tokens[i++].text;
+                if(i >= end || (tokens[i].kind != TokenKind::RightParen)){
+                    throw ParseError(i, "Expected ) after column name in index definition");
+                }
+                i++;
                 if(i != end){
                     throw ParseError(i - 1, "Unexpected token after CREATE INDEX statement");
                 }
-                if(create.indexColumns.empty()){
+                if(createIdx.indexColumn.empty()){
                     throw ParseError(i - 1, "Expected at least one column in index definition");
                 }
                 Statement result{};
-                result.kind = Statement::Kind::CreateTable;
-                result.create = create;
+                result.kind = Statement::Kind::CreateIndex;
+                result.createIndex = createIdx;
                 return result;
             }
-
+            CreateTableStatement createTable;
             i++;
             if(i >= end || tokens[i].kind != TokenKind::Identifier){
                 throw ParseError(i, "Expected table name after CREATE TABLE");
             }
             
-            create.tableName = tokens[i++].text;
+            createTable.tableName = tokens[i++].text;
             if(i >= end || tokens[i].kind != TokenKind::LeftParen){
                 throw ParseError(i, "Expected ( after table name");
             }
@@ -239,7 +232,7 @@ namespace minidb {
                 colDef.type = (datatype == "int") ? DataType::Integer :
                               (datatype == "float") ? DataType::Float :
                               (datatype == "text") ? DataType::Text : throw ParseError(i - 1, "Unknown data type: " + datatype);
-                create.columns.push_back(colDef);
+                createTable.columns.push_back(colDef);
 
                 if (i < end && tokens[i].kind == TokenKind::Comma) {
                     i++;
@@ -259,7 +252,7 @@ namespace minidb {
             if(i >= end || tokens[i++].kind != TokenKind::RightParen){
                 throw ParseError(i == expectedColumnCloseIndex ? i : i - 1, "Expected ) after column definitions");
             }
-            if(create.columns.empty()){
+            if(createTable.columns.empty()){
                 throw ParseError(i - 1, "Expected at least one column definition");
             }
             if(i != end){
@@ -267,7 +260,7 @@ namespace minidb {
             }
             Statement result{};
             result.kind = Statement::Kind::CreateTable;
-            result.create = create;
+            result.createTable = createTable;
             return result;
         }
 

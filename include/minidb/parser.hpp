@@ -17,12 +17,15 @@ namespace minidb {
         DataType type;
     };
 
-    struct CreateStatement {
+    struct CreateTableStatement {
         std::string tableName;
         std::vector<ColumnDefinition> columns;
-        bool TreeIndex = false;
+    };
+
+    struct CreateIndexStatement{
         std::string indexName;
-        std::vector<std::string> indexColumns;
+        std::string indexColumn;
+        std::string tableName;
     };
 
     struct InsertStatement {
@@ -48,12 +51,14 @@ namespace minidb {
     struct Statement {
         enum class Kind {
             CreateTable,
+            CreateIndex,
             Insert,
             Select
         };
 
         Kind kind;
-        CreateStatement create;
+        CreateTableStatement createTable;
+        CreateIndexStatement createIndex;
         InsertStatement insert;
         SelectStatement select;
     };

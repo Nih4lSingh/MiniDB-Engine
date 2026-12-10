@@ -61,7 +61,7 @@ int main() {
 
             switch (statement.kind) {
                 case minidb::Statement::Kind::CreateTable:
-                    database.createTable(statement.create);
+                    database.createTable(statement.createTable);
                     database.save(FILE_PATH);
                     cout<<"  Table created successfully\n";
                     break;
