@@ -8,7 +8,7 @@ namespace minidb {
 
     class BPlusTree {
     public:
-        using Key = int;
+        using Key = double;
         using RowId = std::size_t;
 
         BPlusTree();

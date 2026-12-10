@@ -228,6 +228,7 @@ namespace minidb {
                 }
 
                 TABLE.rows.push_back(ROW);
+                TABLE.rowcount++;
             }
 
             tables_[tableName] = std::move(TABLE);
@@ -240,6 +241,51 @@ namespace minidb {
         }
 
         tables_.emplace(statement.tableName, Table{statement.columns,{}});
+    }
+
+    void Database::createIndex(const CreateIndexStatement& statement){
+        auto tableIt = tables_.find(statement.tableName);
+        if(tableIt == tables_.end()){
+            throw ExecutionError("Table doesn't exist: " + statement.tableName);
+        }
+        Table& table = tableIt->second;
+        
+        auto columnIt = find_if(table.columns.begin(), table.columns.end(),
+            [&](const ColumnDefinition& column) {
+                return column.name == statement.indexColumn;
+            });
+        if(columnIt == table.columns.end()){
+            throw ExecutionError("Non exisiting column: " + statement.indexColumn);
+        }
+
+        if(table.indexColumnMap.find(statement.indexName) != table.indexColumnMap.end()){
+            throw ExecutionError("Index already exists: " + statement.indexName);
+        }
+
+        if(table.indexes.find(statement.indexColumn) != table.indexes.end()){
+            throw ExecutionError("Index already exists: " + statement.indexName);
+        }
+
+        size_t columnIndex = columnIt - table.columns.begin();
+        if(table.columns[columnIndex].type != DataType::Integer && table.columns[columnIndex].type != DataType::Float){
+            throw ExecutionError("Index can only be created on numeric columns");
+        }
+
+        table.indexColumnMap[statement.indexName] = statement.indexColumn;
+
+        unique_ptr<BPlusTree> index = make_unique<BPlusTree>();
+
+        for(size_t rowId = 0; rowId < tableIt->second.rowcount; rowId++){
+            const auto& row = table.rows[rowId];
+            if (row[columnIndex].kind == TokenKind::Null) {
+                continue;
+            }
+            double key = stod(row[columnIndex].text);
+            index->insert(key, rowId);
+        }
+
+        table.indexes[statement.indexColumn] = move(index);
+        return;  
     }
 
     void Database::insertTable(const InsertStatement& statement){
@@ -303,7 +349,25 @@ namespace minidb {
             }
             row[idx] = values[i];
         }
+
         table.rows.push_back(row);
+        for(const auto& indexEntry : table.indexColumnMap){
+            const string& columnName = indexEntry.second;
+
+            auto columnIt = find_if(table.columns.begin(), table.columns.end(),
+                [&](const ColumnDefinition& column) {
+                    return column.name == columnName;
+                });
+            size_t columnIndex = columnIt - table.columns.begin();
+
+            if (row[columnIndex].kind == TokenKind::Null) {
+                continue;
+            }
+
+            double key = stod(row[columnIndex].text);
+            table.indexes[columnName]->insert(key, table.rowcount - 1);
+        }
+        table.rowcount++;
     }
 
     void Database::selectTable(const SelectStatement& statement){

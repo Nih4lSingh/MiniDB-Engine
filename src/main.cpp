@@ -66,6 +66,12 @@ int main() {
                     cout<<"  Table created successfully\n";
                     break;
 
+                case minidb::Statement::Kind::CreateIndex:
+                    database.createIndex(statement.createIndex);
+                    database.save(FILE_PATH);
+                    cout<<"  Index created successfully\n";
+                    break;
+
                 case minidb::Statement::Kind::Insert:
                     database.insertTable(statement.insert);
                     database.save(FILE_PATH);
