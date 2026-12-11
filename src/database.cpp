@@ -500,7 +500,8 @@ namespace minidb {
                     [&](const ColumnDefinition& column) {
                         return column.name == Lname;
                     });
-                if(Lcolumn.type == DataType::Text && statement.expression.RHS.kind != TokenKind::String){
+                if(Lcolumn.type == DataType::Text 
+                    && statement.expression.RHS.kind != TokenKind::String){
                     throw ExecutionError("Column datatype mismatch");
                 }
                 if((Lcolumn.type == DataType::Float || Lcolumn.type == DataType::Integer) 
@@ -515,7 +516,8 @@ namespace minidb {
                     [&](const ColumnDefinition& column) {
                         return column.name == Rname;
                     });
-                if(Rcolumn.type == DataType::Text && statement.expression.LHS.kind != TokenKind::String){
+                if(Rcolumn.type == DataType::Text 
+                    && statement.expression.LHS.kind != TokenKind::String){
                     throw ExecutionError("Column datatype mismatch");
                 }
                 if((Rcolumn.type == DataType::Float || Rcolumn.type == DataType::Integer) 
@@ -537,6 +539,51 @@ namespace minidb {
                     return column.name == targetColumns[i].name;
                     })) - table.columns.begin();
             colIndex.push_back(idx);
+        }
+
+        if (statement.condition){
+            if(statement.expression.Operator.kind == TokenKind::EqualTo) {
+
+                const Token* columnOperand = nullptr;
+                const Token* numberOperand = nullptr;
+
+                if (statement.expression.LHS.kind == TokenKind::Identifier &&
+                    statement.expression.RHS.kind == TokenKind::Number) {
+                    columnOperand = &statement.expression.LHS;
+                    numberOperand = &statement.expression.RHS;
+                }
+
+                else if (statement.expression.RHS.kind == TokenKind::Identifier &&
+                        statement.expression.LHS.kind == TokenKind::Number) {
+                    columnOperand = &statement.expression.RHS;
+                    numberOperand = &statement.expression.LHS;
+                }
+
+                if (columnOperand != nullptr) {
+
+                    auto indexIt = table.indexes.find(columnOperand->text);
+
+                    if (indexIt != table.indexes.end()) {
+                        double key = stod(numberOperand->text);
+                        vector<BPlusTree::RowId> rowIds =
+                            indexIt->second->findEqual(key);
+
+                        for (BPlusTree::RowId rowId : rowIds) {
+                            if (rowId >= table.rows.size()) {
+                                throw ExecutionError("Index contains an invalid row ID");
+                            }
+
+                            const auto& row = table.rows[rowId];
+                            for (size_t idx : colIndex) {
+                                cout << "| " << row[idx].text << " | ";
+                            }
+                            cout << '\n';
+                        }
+
+                        return;
+                    }
+                }
+            }
         }
 
         for (const auto& row : table.rows) {
