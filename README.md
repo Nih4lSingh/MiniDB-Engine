@@ -34,7 +34,7 @@ If CMake is on your `PATH`, you can use `cmake` instead of the full executable p
 Alternatively, compile the source files directly:
 
 ```powershell
-g++ -std=c++17 -Wall -Wextra -pedantic -Iinclude src/main.cpp src/tokenizer.cpp src/parser.cpp src/database.cpp -o minidb.exe
+g++ -std=c++17 -Wall -Wextra -pedantic -Iinclude src/main.cpp src/tokenizer.cpp src/parser.cpp src/database.cpp src/bplus_tree.cpp -o minidb.exe
 .\minidb.exe
 ```
 
