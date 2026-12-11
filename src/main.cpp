@@ -3,6 +3,8 @@
 #include <minidb/database.hpp>
 
 #include <iostream>
+#include <print>
+#include <cstdio>
 #include <string>
 #include <utility>
 
@@ -37,16 +39,17 @@ int main() {
     try {
         database.load(FILE_PATH);
     } catch (const minidb::ExecutionError& e) {
-        cerr << "Database load error: " << e.what() << '\n';
+        println(cerr, "Database load error: {}", e.what());
         return 1;
     }
 
     while (true) {
-        cout << ">> ";
+        print(">> ");
+        fflush(stdout);
 
         if (!getline(cin, sql)) {
             if (!query.empty()) {
-                cerr << "  Incomplete SQL statement\n";
+                println(cerr, "  Incomplete SQL statement");
             }
             break;
         }
@@ -57,25 +60,30 @@ int main() {
             query.clear();
             try {
             auto tokens = minidb::tokenize(querycopy);
-            auto statement = minidb::parseStatement(tokens);
+            auto parsed = minidb::parseStatement(tokens);
+            if (!parsed) {
+                println(cerr, "  Parse error: {}", parsed.error().what());
+                continue;
+            }
+            const auto& statement = *parsed;
 
             switch (statement.kind) {
                 case minidb::Statement::Kind::CreateTable:
                     database.createTable(statement.createTable);
                     database.save(FILE_PATH);
-                    cout<<"  Table created successfully\n";
+                    println("  Table created successfully");
                     break;
 
                 case minidb::Statement::Kind::CreateIndex:
                     database.createIndex(statement.createIndex);
                     database.save(FILE_PATH);
-                    cout<<"  Index created successfully\n";
+                    println("  Index created successfully");
                     break;
 
                 case minidb::Statement::Kind::Insert:
                     database.insertTable(statement.insert);
                     database.save(FILE_PATH);
-                    cout<<"  Added a new row successfully\n";
+                    println("  Added a new row successfully");
                     break;
 
                 case minidb::Statement::Kind::Select:
@@ -84,11 +92,9 @@ int main() {
             }
 
             } catch (const minidb::TokenizeError& e) {
-                cerr << "  Tokenize error: " << e.what() << '\n';
-            } catch (const minidb::ParseError& e) {
-                cerr << "  Parse error: " << e.what() << '\n';
+                println(cerr, "  Tokenize error: {}", e.what());
             } catch (const minidb::ExecutionError & e){
-                cerr << "  Execution error: " << e.what() << '\n';
+                println(cerr, "  Execution error: {}", e.what());
             }
         }
     }

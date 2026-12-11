@@ -4,3 +4,5 @@
 /reminder.txt
 /build-mingw/
 /minidb.db
+/build-cxx23/
+/.vscode/

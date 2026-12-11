@@ -1,6 +1,6 @@
 # MiniDB-Engine
 
-MiniDB-Engine is a C++17 learning project for building a small SQL database engine from scratch. It currently supports basic schema creation, row insertion, and selection with a single comparison-based `WHERE` condition. Tables are held in memory while the program runs and saved to a binary database file for use across sessions.
+MiniDB-Engine is a C++23 learning project for building a small SQL database engine from scratch. It currently supports basic schema creation, row insertion, and selection with a single comparison-based `WHERE` condition. Tables are held in memory while the program runs and saved to a binary database file for use across sessions.
 
 ## Implemented features
 
@@ -21,7 +21,7 @@ MiniDB-Engine is a C++17 learning project for building a small SQL database engi
 
 ## Build and run
 
-The Windows build below uses CMake with the MinGW Makefiles generator. CMake and MinGW GCC/Make must be installed. Run these commands from the project root:
+The Windows build below uses CMake with the MinGW Makefiles generator. CMake and a MinGW GCC version with C++23 library support, plus Make, must be installed. Run these commands from the project root:
 
 ```powershell
 & "C:\Program Files\CMake\bin\cmake.exe" -G "MinGW Makefiles" -S . -B build-mingw
@@ -34,7 +34,7 @@ If CMake is on your `PATH`, you can use `cmake` instead of the full executable p
 Alternatively, compile the source files directly:
 
 ```powershell
-g++ -std=c++17 -Wall -Wextra -pedantic -Iinclude src/main.cpp src/tokenizer.cpp src/parser.cpp src/database.cpp src/bplus_tree.cpp -o minidb.exe
+g++ -std=c++23 -Wall -Wextra -pedantic -Iinclude src/main.cpp src/tokenizer.cpp src/parser.cpp src/database.cpp src/bplus_tree.cpp -o minidb.exe
 .\minidb.exe
 ```
 

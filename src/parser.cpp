@@ -39,7 +39,7 @@ namespace minidb {
         throw ParseError(i, "Expected a column or literal");
     }
 
-    Statement parseStatement(const vector<Token>& tokens) {
+    static Statement parseStatementImpl(const vector<Token>& tokens) {
         
         string type;
         size_t i = 1;
@@ -338,5 +338,13 @@ namespace minidb {
         
         Statement result{};
         return result;
+    }
+
+    expected<Statement, ParseError> parseStatement(const vector<Token>& tokens) {
+        try {
+            return parseStatementImpl(tokens);
+        } catch (const ParseError& error) {
+            return unexpected(error);
+        }
     }
 }

@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <vector>
 #include <string>
+#include <expected>
 
 namespace minidb {
     enum class DataType {
@@ -73,6 +74,6 @@ namespace minidb {
     };
 
     // Parses exactly one SQL statement. A trailing semicolon is optional.
-    Statement parseStatement(const std::vector<Token>& tokens);
+    std::expected<Statement, ParseError> parseStatement(const std::vector<Token>& tokens);
 
 }

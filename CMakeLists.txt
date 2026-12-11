@@ -10,4 +10,4 @@ add_executable(minidb
 )
 
 target_include_directories(minidb PRIVATE include)
-target_compile_features(minidb PRIVATE cxx_std_17)
+target_compile_features(minidb PRIVATE cxx_std_23)

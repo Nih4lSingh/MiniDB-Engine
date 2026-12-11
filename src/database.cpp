@@ -4,6 +4,7 @@
 #include <string>
 #include <algorithm>
 #include <iostream>
+#include <print>
 #include <fstream>
 #include <cstdint>
 
@@ -528,9 +529,9 @@ namespace minidb {
         }
 
         for (const auto& column : targetColumns){
-            cout<<"| "+column.name+" | ";
+            print("| {} | ", column.name);
         }
-        cout<<'\n';
+        println();
 
         vector <size_t> colIndex;
         for (size_t i = 0; i < targetColumns.size(); i++){
@@ -575,9 +576,9 @@ namespace minidb {
 
                             const auto& row = table.rows[rowId];
                             for (size_t idx : colIndex) {
-                                cout << "| " << row[idx].text << " | ";
+                                print("| {} | ", row[idx].text);
                             }
-                            cout << '\n';
+                            println();
                         }
 
                         return;
@@ -641,9 +642,9 @@ namespace minidb {
             }
 
             for (size_t idx : colIndex) {
-                cout << "| " << row[idx].text << " | ";
+                print("| {} | ", row[idx].text);
             }
-            cout << '\n';
+            println();
         }
     }
 }
