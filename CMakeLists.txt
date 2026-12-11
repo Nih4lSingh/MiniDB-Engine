@@ -6,7 +6,7 @@ add_executable(minidb
     src/tokenizer.cpp
     src/parser.cpp
     src/database.cpp
-    src/bplustree.cpp
+    src/bplus_tree.cpp
 )
 
 target_include_directories(minidb PRIVATE include)
