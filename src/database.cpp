@@ -271,8 +271,6 @@ namespace minidb {
             throw ExecutionError("Index can only be created on numeric columns");
         }
 
-        table.indexColumnMap[statement.indexName] = statement.indexColumn;
-
         unique_ptr<BPlusTree> index = make_unique<BPlusTree>();
 
         for(size_t rowId = 0; rowId < tableIt->second.rowcount; rowId++){
@@ -284,6 +282,7 @@ namespace minidb {
             index->insert(key, rowId);
         }
 
+        table.indexColumnMap[statement.indexName] = statement.indexColumn;
         table.indexes[statement.indexColumn] = move(index);
         return;  
     }
