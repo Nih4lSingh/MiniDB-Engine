@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <stdexcept>
+#include <memory>
 
 namespace minidb{
     struct Table {
@@ -14,7 +15,7 @@ namespace minidb{
         std::vector<std::vector<Token>> rows;
         std::size_t rowcount=0;
         std::map<std::string,std::string> indexColumnMap;
-        std::map<std::string, unique_ptr<BPlusTree>> indexes;
+        std::map<std::string, std::unique_ptr<BPlusTree>> indexes;
     };
     class ExecutionError : public std::runtime_error {
     public:

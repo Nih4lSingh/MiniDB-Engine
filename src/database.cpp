@@ -240,7 +240,8 @@ namespace minidb {
             throw ExecutionError("Table already exists: " + statement.tableName);
         }
 
-        tables_.emplace(statement.tableName, Table{statement.columns,{}});
+        tables_.emplace(statement.tableName
+            ,Table{statement.columns, {}, 0, {}, {}});
     }
 
     void Database::createIndex(const CreateIndexStatement& statement){
