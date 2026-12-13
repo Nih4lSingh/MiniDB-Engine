@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <optional>
 
 using namespace std;
 
@@ -25,6 +26,53 @@ namespace minidb{
         }
         size_t RowIdx = static_cast<size_t>(distance(current->keys.begin(),pos));
         return current->rowIds[RowIdx];
+    }
+
+    vector<BPlusTree::RowId> BPlusTree::findRange(optional<range> lowerBound, optional<range> upperBound) const {
+
+        if (lowerBound && upperBound) {
+            if (lowerBound->Bound > upperBound->Bound ||
+                (lowerBound->Bound == upperBound->Bound &&
+                 (!lowerBound->IsInclusive || !upperBound->IsInclusive))) {
+                return {};
+            }
+        }
+
+        if(lowerBound && !upperBound){
+            upperBound = range{std::numeric_limits<Key>::max(), true};
+        } else if(!lowerBound && upperBound){
+            lowerBound = range{std::numeric_limits<Key>::lowest(), true};
+        }
+
+        const Node* lower = root_.get();
+        
+        while(!lower->isLeaf){
+            auto pos = upper_bound(lower->keys.begin(),lower->keys.end(),lowerBound ? lowerBound->Bound : std::numeric_limits<Key>::lowest());
+            size_t childIndex = static_cast<size_t>(distance(lower->keys.begin(),pos));
+            lower = lower->children[childIndex].get();
+        }
+
+        auto lowerPos = lowerBound && lowerBound->IsInclusive ? lower_bound(lower->keys.begin(),lower->keys.end(),lowerBound->Bound) : upper_bound(lower->keys.begin(),lower->keys.end(),lowerBound->Bound);
+
+        vector<RowId> result;
+        bool firstIteration = true;
+        while(lower!=nullptr){
+            auto it = firstIteration ? lowerPos : lower->keys.begin();
+            firstIteration = false;
+            
+            for(; it != lower->keys.end(); ++it){
+                Key currentKey = *it;
+                if(currentKey>upperBound->Bound || (currentKey == upperBound->Bound && !upperBound->IsInclusive)){
+                    return result;
+                }
+                size_t RowIdx = static_cast<size_t>(distance(lower->keys.begin(),it));
+                result.insert(result.end(), lower->rowIds[RowIdx].begin(), lower->rowIds[RowIdx].end());
+            }
+
+            lower = lower->nextLeaf;
+        }
+
+        return result;
     }
 
     void BPlusTree::insert(Key key, RowId rowId){
