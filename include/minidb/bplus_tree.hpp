@@ -13,8 +13,14 @@ namespace minidb {
 
         BPlusTree();
 
+        struct range {
+            Key Bound;
+            bool IsInclusive;
+        };
+
         void insert(Key key, RowId rowId);
         std::vector<RowId> findEqual(Key key) const;
+        std::vector<RowId> findRange(range lowerBound, range upperBound) const;
        
     private:
         struct Node {
