@@ -286,7 +286,6 @@ namespace minidb {
 
         table.indexColumnMap[statement.indexName] = statement.indexColumn;
         table.indexes[statement.indexColumn] = move(index);
-        return;  
     }
 
     void Database::insertTable(const InsertStatement& statement){
@@ -352,6 +351,7 @@ namespace minidb {
         }
 
         table.rows.push_back(row);
+        table.rowcount++;
         for(const auto& indexEntry : table.indexColumnMap){
             const string& columnName = indexEntry.second;
 
@@ -368,7 +368,6 @@ namespace minidb {
             double key = stod(row[columnIndex].text);
             table.indexes[columnName]->insert(key, table.rowcount - 1);
         }
-        table.rowcount++;
     }
 
     void Database::selectTable(const SelectStatement& statement){
@@ -543,6 +542,9 @@ namespace minidb {
         }
 
         if (statement.condition){
+
+            BPlusTree::range lowerBound, upperBound;
+
             if(statement.expression.Operator.kind == TokenKind::EqualTo) {
 
                 const Token* columnOperand = nullptr;
@@ -566,8 +568,129 @@ namespace minidb {
 
                     if (indexIt != table.indexes.end()) {
                         double key = stod(numberOperand->text);
-                        vector<BPlusTree::RowId> rowIds =
-                            indexIt->second->findEqual(key);
+                        lowerBound = {key, true};
+                        upperBound = {key, true};
+                        vector<BPlusTree::RowId> rowIds = indexIt->second->findRange(lowerBound, upperBound);
+
+                        for (BPlusTree::RowId rowId : rowIds) {
+                            if (rowId >= table.rows.size()) {
+                                throw ExecutionError("Index contains an invalid row ID");
+                            }
+
+                            const auto& row = table.rows[rowId];
+                            for (size_t idx : colIndex) {
+                                print("| {} | ", row[idx].text);
+                            }
+                            println();
+                        }
+
+                        return;
+                    }
+                }
+            }
+
+            if(statement.expression.Operator.kind == TokenKind::GreaterThan 
+                || statement.expression.Operator.kind == TokenKind::GreaterThanEqual) {
+
+                const Token* columnOperand = nullptr;
+                const Token* numberOperand = nullptr;
+
+                if (statement.expression.LHS.kind == TokenKind::Identifier &&
+                    statement.expression.RHS.kind == TokenKind::Number) {
+                    columnOperand = &statement.expression.LHS;
+                    numberOperand = &statement.expression.RHS;
+                }
+
+                else if (statement.expression.RHS.kind == TokenKind::Identifier &&
+                        statement.expression.LHS.kind == TokenKind::Number) {
+                    columnOperand = &statement.expression.RHS;
+                    numberOperand = &statement.expression.LHS;
+                }
+
+                if (columnOperand != nullptr) {
+
+                    if(statement.expression.LHS.kind == TokenKind::Identifier){
+                        double key = stod(numberOperand->text);
+                        if(statement.expression.Operator.kind == TokenKind::GreaterThan){
+                            lowerBound = {key, false};
+                        } else {
+                            lowerBound = {key, true};
+                        }
+                        upperBound = {std::numeric_limits<double>::max(), true};
+                    } else {
+                        double key = stod(numberOperand->text);
+                        lowerBound = {std::numeric_limits<double>::lowest(), true};
+                        if(statement.expression.Operator.kind == TokenKind::GreaterThan){
+                            upperBound = {key, false};
+                        } else {
+                            upperBound = {key, true};
+                        }
+                    }
+
+                    auto indexIt = table.indexes.find(columnOperand->text);
+
+                    if (indexIt != table.indexes.end()) {
+                        vector<BPlusTree::RowId> rowIds = indexIt->second->findRange(lowerBound, upperBound);
+
+                        for (BPlusTree::RowId rowId : rowIds) {
+                            if (rowId >= table.rows.size()) {
+                                throw ExecutionError("Index contains an invalid row ID");
+                            }
+
+                            const auto& row = table.rows[rowId];
+                            for (size_t idx : colIndex) {
+                                print("| {} | ", row[idx].text);
+                            }
+                            println();
+                        }
+
+                        return;
+                    }
+                }
+            }
+
+            if(statement.expression.Operator.kind == TokenKind::LesserThan 
+                || statement.expression.Operator.kind == TokenKind::LesserThanEqual) {
+
+                const Token* columnOperand = nullptr;
+                const Token* numberOperand = nullptr;
+
+                if (statement.expression.LHS.kind == TokenKind::Identifier &&
+                    statement.expression.RHS.kind == TokenKind::Number) {
+                    columnOperand = &statement.expression.LHS;
+                    numberOperand = &statement.expression.RHS;
+                }
+
+                else if (statement.expression.RHS.kind == TokenKind::Identifier &&
+                        statement.expression.LHS.kind == TokenKind::Number) {
+                    columnOperand = &statement.expression.RHS;
+                    numberOperand = &statement.expression.LHS;
+                }
+
+                if (columnOperand != nullptr) {
+
+                    if(statement.expression.LHS.kind == TokenKind::Identifier){
+                        double key = stod(numberOperand->text);
+                        if(statement.expression.Operator.kind == TokenKind::LesserThan){
+                            upperBound = {key, false};
+                        } else {
+                            upperBound = {key, true};
+                        }
+                        lowerBound = {std::numeric_limits<double>::lowest(), true};
+                    } else {
+                        double key = stod(numberOperand->text);
+                        upperBound = {std::numeric_limits<double>::max(), true};
+                        if(statement.expression.Operator.kind == TokenKind::LesserThan){
+                            lowerBound = {key, false};
+                        } else {
+                            lowerBound = {key, true};
+                        }
+                    }
+
+                    auto indexIt = table.indexes.find(columnOperand->text);
+
+                    if (indexIt != table.indexes.end()) {
+                        vector<BPlusTree::RowId> rowIds = indexIt->second->findRange(lowerBound, upperBound);
 
                         for (BPlusTree::RowId rowId : rowIds) {
                             if (rowId >= table.rows.size()) {

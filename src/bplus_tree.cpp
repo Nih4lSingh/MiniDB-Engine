@@ -3,56 +3,29 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
-#include <optional>
 
 using namespace std;
 
 namespace minidb{
     BPlusTree::BPlusTree(): root_(make_unique<Node>(true)) {}
 
-    vector<BPlusTree::RowId> BPlusTree::findEqual(Key key) const {
-        const Node* current = root_.get();
+    vector<BPlusTree::RowId> BPlusTree::findRange(range lowerBound, range upperBound) const {
 
-        while(!current->isLeaf){
-            auto pos = upper_bound(current->keys.begin(),current->keys.end(),key);
-
-            size_t childIndex = static_cast<size_t>(distance(current->keys.begin(),pos));
-            current = current->children[childIndex].get();
-        }
-        
-        auto pos = lower_bound(current->keys.begin(),current->keys.end(),key);
-        if(pos == current->keys.end() || *pos != key){
+        if (lowerBound.Bound > upperBound.Bound ||
+            (lowerBound.Bound == upperBound.Bound &&
+                (!lowerBound.IsInclusive || !upperBound.IsInclusive))) {
             return {};
-        }
-        size_t RowIdx = static_cast<size_t>(distance(current->keys.begin(),pos));
-        return current->rowIds[RowIdx];
-    }
-
-    vector<BPlusTree::RowId> BPlusTree::findRange(optional<range> lowerBound, optional<range> upperBound) const {
-
-        if (lowerBound && upperBound) {
-            if (lowerBound->Bound > upperBound->Bound ||
-                (lowerBound->Bound == upperBound->Bound &&
-                 (!lowerBound->IsInclusive || !upperBound->IsInclusive))) {
-                return {};
-            }
-        }
-
-        if(lowerBound && !upperBound){
-            upperBound = range{std::numeric_limits<Key>::max(), true};
-        } else if(!lowerBound && upperBound){
-            lowerBound = range{std::numeric_limits<Key>::lowest(), true};
         }
 
         const Node* lower = root_.get();
         
         while(!lower->isLeaf){
-            auto pos = upper_bound(lower->keys.begin(),lower->keys.end(),lowerBound ? lowerBound->Bound : std::numeric_limits<Key>::lowest());
+            auto pos = upper_bound(lower->keys.begin(),lower->keys.end(),lowerBound.Bound);
             size_t childIndex = static_cast<size_t>(distance(lower->keys.begin(),pos));
             lower = lower->children[childIndex].get();
         }
 
-        auto lowerPos = lowerBound && lowerBound->IsInclusive ? lower_bound(lower->keys.begin(),lower->keys.end(),lowerBound->Bound) : upper_bound(lower->keys.begin(),lower->keys.end(),lowerBound->Bound);
+        auto lowerPos = lowerBound.IsInclusive ? lower_bound(lower->keys.begin(),lower->keys.end(),lowerBound.Bound) : upper_bound(lower->keys.begin(),lower->keys.end(),lowerBound.Bound);
 
         vector<RowId> result;
         bool firstIteration = true;
@@ -62,7 +35,7 @@ namespace minidb{
             
             for(; it != lower->keys.end(); ++it){
                 Key currentKey = *it;
-                if(currentKey>upperBound->Bound || (currentKey == upperBound->Bound && !upperBound->IsInclusive)){
+                if(currentKey>upperBound.Bound || (currentKey == upperBound.Bound && !upperBound.IsInclusive)){
                     return result;
                 }
                 size_t RowIdx = static_cast<size_t>(distance(lower->keys.begin(),it));

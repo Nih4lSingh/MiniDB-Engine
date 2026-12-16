@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <memory>
 #include <vector>
-#include <optional>
 
 namespace minidb {
 
@@ -21,7 +20,7 @@ namespace minidb {
 
         void insert(Key key, RowId rowId);
         std::vector<RowId> findEqual(Key key) const;
-        std::vector<RowId> findRange(std::optional<range> lowerBound, std::optional<range> upperBound) const;
+        std::vector<RowId> findRange(range lowerBound, range upperBound) const;
        
     private:
         struct Node {
