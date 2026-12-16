@@ -94,7 +94,7 @@ namespace minidb {
             throw ExecutionError("Could not open database file for writing");
         }
 
-        const char marker[] = {'M', 'D', 'B', '1'};
+        const char marker[] = {'M', 'D', 'B', '2'};
         out.write(marker, sizeof(marker));
 
         const uint64_t tableCount = tables_.size();
@@ -129,7 +129,7 @@ namespace minidb {
                 writeString(dataTypeName(column.type));
             }
 
-            const uint64_t rowCount = entry.second.rows.size();
+            const uint64_t rowCount = entry.second.rowcount;
             out.write(
                 reinterpret_cast<const char*>(&rowCount),
                 sizeof(rowCount)
@@ -140,6 +140,17 @@ namespace minidb {
                     writeString(rowData.text);
                 }
             }
+
+            const uint64_t indexCount = entry.second.indexColumnMap.size();
+            out.write(
+                reinterpret_cast<const char*>(&indexCount),
+                sizeof(indexCount)
+            );
+            for(const auto& indexEntry : entry.second.indexColumnMap){
+                writeString(indexEntry.first);
+                writeString(indexEntry.second);
+            }
+
         }
 
         if (!out) {
@@ -157,7 +168,7 @@ namespace minidb {
         char marker[4];
         in.read(marker, sizeof(marker));
 
-        if (!in || string(marker, sizeof(marker)) != "MDB1") {
+        if (!in || string(marker, sizeof(marker)) != "MDB2") {
             throw ExecutionError("Invalid database file");
         }
 
@@ -232,6 +243,31 @@ namespace minidb {
                 TABLE.rowcount++;
             }
 
+            const uint64_t indexCount = readCount();
+            for(uint64_t idx = 0; idx < indexCount; idx++){
+                const string indexName = readString();
+                const string columnName = readString();
+                TABLE.indexColumnMap[indexName] = columnName;
+
+                auto columnIt = find_if(TABLE.columns.begin(), TABLE.columns.end(),
+                    [&](const ColumnDefinition& column) {
+                        return column.name == columnName;
+                    });
+                size_t columnIndex = columnIt - TABLE.columns.begin();
+
+                unique_ptr<BPlusTree> index = make_unique<BPlusTree>();
+
+                for(size_t rowId = 0; rowId < TABLE.rowcount; rowId++){
+                    const auto& row = TABLE.rows[rowId];
+                    if (row[columnIndex].kind == TokenKind::Null) {
+                        continue;
+                    }
+                    double key = stod(row[columnIndex].text);
+                    index->insert(key, rowId);
+                }
+
+                TABLE.indexes[columnName] = move(index);
+            }
             tables_[tableName] = std::move(TABLE);
         }
     }
