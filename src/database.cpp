@@ -47,7 +47,7 @@ namespace minidb {
             return DataType::Text;
         }
 
-        throw ExecutionError("Unknown data type in database file: " + type);
+        throw DatabaseFileError("Database file contains unknown data type '" + type + "'.");
     }
 
 
@@ -70,7 +70,7 @@ namespace minidb {
         if (kind == "null") {
             return TokenKind::Null;
         }
-        throw ExecutionError("Unknown value token type in database file: " + kind);
+        throw DatabaseFileError("Database file contains unknown value type '" + kind + "'.");
     }
 
     template <typename T>
@@ -91,7 +91,7 @@ namespace minidb {
         ofstream out(filePath, ios::binary);
 
         if (!out) {
-            throw ExecutionError("Could not open database file for writing");
+            throw DatabaseFileError("Could not open database file for writing: " + filePath);
         }
 
         const char marker[] = {'M', 'D', 'B', '2'};
@@ -154,7 +154,7 @@ namespace minidb {
         }
 
         if (!out) {
-            throw ExecutionError("Failed to write database file");
+            throw DatabaseFileError("Could not write database file: " + filePath);
         }
     }
 
@@ -169,10 +169,10 @@ namespace minidb {
         in.read(marker, sizeof(marker));
 
         if (!in || string(marker, sizeof(marker)) != "MDB2") {
-            throw ExecutionError("Invalid database file");
+            throw DatabaseFileError("Database file is invalid or has an unsupported format: " + filePath);
         }
 
-        auto readCount = [&in]() -> uint64_t {
+        auto readCount = [&in, &filePath]() -> uint64_t {
             uint64_t value = 0;
             in.read(
                 reinterpret_cast<char*>(&value),
@@ -180,13 +180,13 @@ namespace minidb {
             );
 
             if (!in) {
-                throw ExecutionError("Failed to read a count from database file");
+                throw DatabaseFileError("Database file is truncated or unreadable while reading a record count: " + filePath);
             }
 
             return value;
         };
 
-        auto readString = [&in, &readCount]() -> string {
+        auto readString = [&in, &readCount, &filePath]() -> string {
             const uint64_t length = readCount();
             string value(static_cast<size_t>(length), '\0');
 
@@ -197,7 +197,7 @@ namespace minidb {
                 );
             }
             if (!in) {
-                throw ExecutionError("Failed to read a string from database file");
+                throw DatabaseFileError("Database file is truncated or unreadable while reading text data: " + filePath);
             }
 
             return value;
@@ -284,7 +284,7 @@ namespace minidb {
     void Database::createIndex(const CreateIndexStatement& statement){
         auto tableIt = tables_.find(statement.tableName);
         if(tableIt == tables_.end()){
-            throw ExecutionError("Table doesn't exist: " + statement.tableName);
+            throw ExecutionError("Table '" + statement.tableName + "' does not exist.");
         }
         Table& table = tableIt->second;
         
@@ -293,20 +293,20 @@ namespace minidb {
                 return column.name == statement.indexColumn;
             });
         if(columnIt == table.columns.end()){
-            throw ExecutionError("Non exisiting column: " + statement.indexColumn);
+            throw ExecutionError("Column '" + statement.indexColumn + "' does not exist in table '" + statement.tableName + "'.");
         }
 
         if(table.indexColumnMap.find(statement.indexName) != table.indexColumnMap.end()){
-            throw ExecutionError("Index already exists: " + statement.indexName);
+            throw ExecutionError("Index '" + statement.indexName + "' already exists.");
         }
 
         if(table.indexes.find(statement.indexColumn) != table.indexes.end()){
-            throw ExecutionError("Index already exists: " + statement.indexName);
+            throw ExecutionError("An index already exists on column '" + statement.indexColumn + "'.");
         }
 
         size_t columnIndex = columnIt - table.columns.begin();
         if(table.columns[columnIndex].type != DataType::Integer && table.columns[columnIndex].type != DataType::Float){
-            throw ExecutionError("Index can only be created on numeric columns");
+            throw ExecutionError("Cannot create an index on non-numeric column '" + statement.indexColumn + "'.");
         }
 
         unique_ptr<BPlusTree> index = make_unique<BPlusTree>();
@@ -327,7 +327,7 @@ namespace minidb {
     void Database::insertTable(const InsertStatement& statement){
         auto tableIt = tables_.find(statement.tableName);
         if(tableIt == tables_.end()){
-            throw ExecutionError("Table doesn't exist: " + statement.tableName);
+            throw ExecutionError("Table '" + statement.tableName + "' does not exist.");
         }
         Table& table = tableIt->second;
 
@@ -344,13 +344,13 @@ namespace minidb {
                         return column.name == name;
                     });
                 if(columnIt == table.columns.end()){
-                    throw ExecutionError("Non exisiting column: " + name);
+                    throw ExecutionError("Column '" + name + "' does not exist in table '" + statement.tableName + "'.");
                 }
                 targetColumns.push_back(*columnIt);
             }
         }
         if (values.size() != targetColumns.size()) {
-            throw ExecutionError("Number of values does not match number of columns");
+            throw ExecutionError("INSERT has " + to_string(values.size()) + " values for " + to_string(targetColumns.size()) + " columns.");
         }
         
         Token nullValue{TokenKind::Null, "null", 0};
@@ -377,7 +377,7 @@ namespace minidb {
                     break;
                 case DataType::Integer:
                     if(find(values[i].text.begin(),values[i].text.end(),'.') != values[i].text.end()){
-                        throw ExecutionError("Excpected Integer, got Float: '" + targetColumns[i].name +"'");
+                        throw ExecutionError("Column '" + targetColumns[i].name + "' expects INT, but received a decimal value.");
                     }
                     break;
                 case DataType::Text:
@@ -409,7 +409,7 @@ namespace minidb {
     void Database::selectTable(const SelectStatement& statement){
         auto tableIt = tables_.find(statement.tableName);
         if(tableIt == tables_.end()){
-            throw ExecutionError("Table doesn't exist: " + statement.tableName);
+            throw ExecutionError("Table '" + statement.tableName + "' does not exist.");
         }
         const Table& table = tableIt->second;
 
@@ -425,7 +425,7 @@ namespace minidb {
                         return column.name == name;
                     });
                 if(columnIt == table.columns.end()){
-                    throw ExecutionError("Non exisiting column: " + name);
+                    throw ExecutionError("Column '" + name + "' does not exist in table '" + statement.tableName + "'.");
                 }
                 targetColumns.push_back(*columnIt);
             }
@@ -439,20 +439,20 @@ namespace minidb {
             if(statement.expression.LHS.kind != TokenKind::Identifier 
                 && statement.expression.LHS.kind != TokenKind::String
                 && statement.expression.LHS.kind != TokenKind::Number){
-                    throw ExecutionError("Invalid Token at LHS, expected column name or literal");
+                    throw ExecutionError("Invalid left operand in WHERE clause; expected a column name or literal.");
                 };
 
             if(statement.expression.RHS.kind != TokenKind::Identifier 
                 && statement.expression.RHS.kind != TokenKind::String
                 && statement.expression.RHS.kind != TokenKind::Number){
-                    throw ExecutionError("Invalid Token at RHS, expected column name or literal");
+                    throw ExecutionError("Invalid right operand in WHERE clause; expected a column name or literal.");
                 };
             
             if(statement.expression.LHS.kind != TokenKind::Identifier 
                 && statement.expression.RHS.kind != TokenKind::Identifier){
 
                 if(statement.expression.RHS.kind != statement.expression.LHS.kind){
-                    throw ExecutionError("Datatype mismatch");
+                    throw ExecutionError("WHERE operands have incompatible types ('" + valueTypeName(statement.expression.LHS.kind) + "' and '" + valueTypeName(statement.expression.RHS.kind) + "').");
                 }
 
                 if(statement.expression.LHS.kind == TokenKind::Number){
@@ -493,7 +493,7 @@ namespace minidb {
                         return column.name == name;
                     });
                 if(columnIt == table.columns.end()){
-                    throw ExecutionError("Non exisiting column on LHS: " + name);
+                    throw ExecutionError("Column '" + name + "' on the left side of WHERE does not exist in table '" + statement.tableName + "'.");
                 }
                 LcolIndex = columnIt - table.columns.begin();
             }
@@ -505,7 +505,7 @@ namespace minidb {
                         return column.name == name;
                     });
                 if(columnIt == table.columns.end()){
-                    throw ExecutionError("Non exisiting column on RHS: " + name);
+                    throw ExecutionError("Column '" + name + "' on the right side of WHERE does not exist in table '" + statement.tableName + "'.");
                 }
                 RcolIndex = columnIt - table.columns.begin();
             }
@@ -526,7 +526,7 @@ namespace minidb {
                 if((Lcolumn.type != Rcolumn.type) 
                     && (Rcolumn.type == DataType::Text 
                     || Lcolumn.type == DataType::Text)){
-                    throw ExecutionError("Column datatype mismatch");
+                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
                 }
             }
             else if(statement.expression.LHS.kind == TokenKind::Identifier){
@@ -538,11 +538,11 @@ namespace minidb {
                     });
                 if(Lcolumn.type == DataType::Text 
                     && statement.expression.RHS.kind != TokenKind::String){
-                    throw ExecutionError("Column datatype mismatch");
+                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
                 }
                 if((Lcolumn.type == DataType::Float || Lcolumn.type == DataType::Integer) 
                     && statement.expression.RHS.kind != TokenKind::Number){
-                    throw ExecutionError("Column datatype mismatch");
+                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
                 }
             }
             else if(statement.expression.RHS.kind == TokenKind::Identifier){
@@ -554,11 +554,11 @@ namespace minidb {
                     });
                 if(Rcolumn.type == DataType::Text 
                     && statement.expression.LHS.kind != TokenKind::String){
-                    throw ExecutionError("Column datatype mismatch");
+                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
                 }
                 if((Rcolumn.type == DataType::Float || Rcolumn.type == DataType::Integer) 
                     && statement.expression.LHS.kind != TokenKind::Number){
-                    throw ExecutionError("Column datatype mismatch");
+                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
                 }
             }
         }

@@ -48,10 +48,10 @@ namespace minidb {
                     }
 
                     if(!isdigit(static_cast<unsigned char>(sql[i-1])))
-                        throw TokenizeError(i, "Invalid character in number");
+                        throw TokenizeError(i, "Expected a digit after the decimal point in number literal");
 
                     if(i < sql.size() && sql[i] == '.')
-                        throw TokenizeError(i, "Invalid character in number");
+                        throw TokenizeError(i, "Unexpected second decimal point in number literal");
                 }
 
                 tokens.push_back({TokenKind::Number, currentToken, start});
@@ -124,7 +124,7 @@ namespace minidb {
                     continue;
                 }
                 else{
-                    throw TokenizeError(i, "! operand not supported");
+                    throw TokenizeError(i, "Expected '=' after '!'; use '!=' for not-equal");
                 }
             }
 
@@ -164,7 +164,7 @@ namespace minidb {
                 case ')': punctuation = TokenKind::RightParen; break;
                 case '+': punctuation = TokenKind::Plus; break;
                 case '-': punctuation = TokenKind::Minus; break;
-                default: throw TokenizeError(i, "Invalid character");
+                default: throw TokenizeError(i, "Unexpected character '" + string(1, character) + "'");
             }
             tokens.push_back({punctuation, string(1, character), i});
             i++;

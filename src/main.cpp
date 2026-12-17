@@ -38,8 +38,8 @@ int main() {
     string FILE_PATH = "minidb.db";
     try {
         database.load(FILE_PATH);
-    } catch (const minidb::ExecutionError& e) {
-        println(cerr, "Database load error: {}", e.what());
+    } catch (const minidb::DatabaseFileError& e) {
+        println(cerr, "Database file error: {}", e.what());
         return 1;
     }
 
@@ -92,7 +92,9 @@ int main() {
             }
 
             } catch (const minidb::TokenizeError& e) {
-                println(cerr, "  Tokenize error: {}", e.what());
+                println(cerr, "  Tokenization error: {}", e.what());
+            } catch (const minidb::DatabaseFileError& e) {
+                println(cerr, "  Database file error: {}", e.what());
             } catch (const minidb::ExecutionError & e){
                 println(cerr, "  Execution error: {}", e.what());
             }
