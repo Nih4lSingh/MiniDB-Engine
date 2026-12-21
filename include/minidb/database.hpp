@@ -26,14 +26,20 @@ namespace minidb{
         using std::runtime_error::runtime_error;
     };
 
+
     class Database {
     public:
         void createTable(const CreateTableStatement& statement);
         void createIndex(const CreateIndexStatement& statement);
         void insertTable(const InsertStatement& statement);
         void selectTable(const SelectStatement& statement);
-        void save(const std::string& filePath) const;
-        void load(const std::string& filePath);
+        void createTableFile(const std::string& tableName) const;
+        void appendRow(const std::string& tableName,
+                    const std::vector<Token>& row) const;
+        void appendIndex(const std::string& tableName,
+                        const std::string& indexName,
+                        const std::string& columnName) const;
+        void load();
     private:
         std::map<std::string, Table> tables_;
     };

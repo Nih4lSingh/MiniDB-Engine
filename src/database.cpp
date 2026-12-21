@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iostream>
 #include <print>
+#include <filesystem>
 #include <fstream>
 #include <cstdint>
 
@@ -87,21 +88,21 @@ namespace minidb {
         return false;
     }
 
-    void Database::save(const string& filePath) const {
-        ofstream out(filePath, ios::binary);
+    void Database::createTableFile(const string& tableName) const {
+        filesystem::create_directories("memory");
 
-        if (!out) {
-            throw DatabaseFileError("Could not open database file for writing: " + filePath);
+        string filePath = "memory/" + tableName + ".db";
+
+        ofstream out(filePath, ios::binary | ios::noreplace);
+
+        if(!out){
+            throw DatabaseFileError(
+                "Could not create table file: " + filePath
+            );
         }
 
-        const char marker[] = {'M', 'D', 'B', '2'};
+        const char marker[] = {'M', 'D', 'B', '3'};
         out.write(marker, sizeof(marker));
-
-        const uint64_t tableCount = tables_.size();
-        out.write(
-            reinterpret_cast<const char*>(&tableCount),
-            sizeof(tableCount)
-        );
 
         auto writeString = [&out](const string& value) {
             const uint64_t length = value.size();
@@ -116,159 +117,260 @@ namespace minidb {
             );
         };
 
-        for (const auto& entry : tables_) {
-            writeString(entry.first);
+        writeString(tableName);
+        const auto& table = tables_.at(tableName);
 
-            const uint64_t columnCount = entry.second.columns.size();
-            out.write(
-                reinterpret_cast<const char*>(&columnCount),
-                sizeof(columnCount)
-            );
-            for(const auto& column : entry.second.columns){
-                writeString(column.name);
-                writeString(dataTypeName(column.type));
-            }
+        const uint64_t columnCount = table.columns.size();
+        out.write(
+            reinterpret_cast<const char*>(&columnCount),
+            sizeof(columnCount)
+        );
 
-            const uint64_t rowCount = entry.second.rowcount;
-            out.write(
-                reinterpret_cast<const char*>(&rowCount),
-                sizeof(rowCount)
-            );
-            for(const auto& row : entry.second.rows){
-                for(const auto& rowData : row){
-                    writeString(valueTypeName(rowData.kind));
-                    writeString(rowData.text);
-                }
-            }
-
-            const uint64_t indexCount = entry.second.indexColumnMap.size();
-            out.write(
-                reinterpret_cast<const char*>(&indexCount),
-                sizeof(indexCount)
-            );
-            for(const auto& indexEntry : entry.second.indexColumnMap){
-                writeString(indexEntry.first);
-                writeString(indexEntry.second);
-            }
-
+        for(const auto& column : table.columns){
+            writeString(column.name);
+            writeString(dataTypeName(column.type));
         }
-
-        if (!out) {
-            throw DatabaseFileError("Could not write database file: " + filePath);
+        out.close();
+        if(!out){
+            throw DatabaseFileError(
+                "Failed to write table file: " + filePath
+            );
         }
     }
 
-    void Database::load(const string& filePath) {
-        ifstream in(filePath, ios::binary);
+    void Database::appendRow(const string& tableName, const vector<Token>& row) const {
 
-        if (!in) {
+        string filePath = "memory/" + tableName + ".db";
+
+        ofstream out(filePath, ios::binary | ios::app);
+
+        if(!out){
+            throw DatabaseFileError(
+                "Could not open table file: " + filePath
+            );
+        }
+
+        const uint8_t type = 1;
+        out.write(reinterpret_cast<const char*>(&type), sizeof(type));
+
+        auto writeString = [&out](const string& value) {
+            const uint64_t length = value.size();
+
+            out.write(
+                reinterpret_cast<const char*>(&length),
+                sizeof(length)
+            );
+            out.write(
+                value.data(),
+                static_cast<streamsize>(value.size())
+            );
+        };
+        
+        for(const auto& rowData : row){
+            writeString(valueTypeName(rowData.kind));
+            writeString(rowData.text);
+        }
+
+        out.close();
+        if(!out){
+            throw DatabaseFileError(
+                "Failed to append row: " + filePath
+            );
+        }
+    }
+
+    void Database::appendIndex(const string& tableName, const string& indexName, const string& columnName) const {
+
+        string filePath = "memory/" + tableName + ".db";
+
+        ofstream out(filePath, ios::binary | ios::app);
+
+        if(!out){
+            throw DatabaseFileError(
+                "Could not open table file: " + filePath
+            );
+        }
+
+        const uint8_t type = 2;
+        out.write(reinterpret_cast<const char*>(&type), sizeof(type));
+
+        auto writeString = [&out](const string& value) {
+            const uint64_t length = value.size();
+
+            out.write(
+                reinterpret_cast<const char*>(&length),
+                sizeof(length)
+            );
+            out.write(
+                value.data(),
+                static_cast<streamsize>(value.size())
+            );
+        };
+
+        writeString(indexName);
+        writeString(columnName);
+
+        out.close();
+        if(!out){
+            throw DatabaseFileError(
+                "Failed to append index: " + filePath
+            );
+        }
+    }
+
+    void Database::load() {
+        if(!filesystem::exists("memory")){
             return;
         }
 
-        char marker[4];
-        in.read(marker, sizeof(marker));
-
-        if (!in || string(marker, sizeof(marker)) != "MDB2") {
-            throw DatabaseFileError("Database file is invalid or has an unsupported format: " + filePath);
-        }
-
-        auto readCount = [&in, &filePath]() -> uint64_t {
-            uint64_t value = 0;
-            in.read(
-                reinterpret_cast<char*>(&value),
-                sizeof(value)
-            );
-
-            if (!in) {
-                throw DatabaseFileError("Database file is truncated or unreadable while reading a record count: " + filePath);
+        for(const auto& entry : filesystem::directory_iterator("memory")){
+            if(!entry.is_regular_file() || entry.path().extension() != ".db"){
+                continue;
             }
 
-            return value;
-        };
+            string filePath = entry.path().string();
+            ifstream in(filePath, ios::binary);
 
-        auto readString = [&in, &readCount, &filePath]() -> string {
-            const uint64_t length = readCount();
-            string value(static_cast<size_t>(length), '\0');
-
-            if (length > 0) {
-                in.read(
-                    &value[0],
-                    static_cast<streamsize>(length)
+            if(!in){
+                throw DatabaseFileError(
+                    "Could not open table file: " + filePath
                 );
             }
-            if (!in) {
-                throw DatabaseFileError("Database file is truncated or unreadable while reading text data: " + filePath);
-            }
 
-            return value;
-        }; 
+            auto readCount = [&in]() {
+                uint64_t count;
 
-        const uint64_t tableCount = readCount();
-        for(uint64_t tab = 0; tab < tableCount; tab++){
-            const string tableName = readString();
-            const uint64_t columnCount = readCount();
-            Table TABLE;
+                in.read(
+                    reinterpret_cast<char*>(&count),
+                    sizeof(count)
+                );
 
-            for(uint64_t col = 0; col < columnCount; col++){
-
-                const string columnName = readString();
-                const string type = readString();
-                DataType columnDatatype = dataTypeFromName(type);
-                
-                ColumnDefinition colDefinition;
-                colDefinition.name = columnName;
-                colDefinition.type = columnDatatype;
-                TABLE.columns.push_back(colDefinition);
-            }
-
-            const uint64_t rowCount = readCount();
-
-            for(uint64_t row = 0; row < rowCount; row++){
-
-                vector<Token>ROW;
-                for(uint64_t index = 0; index < columnCount; index++){
-
-                    const TokenKind valueKind = valueTypeFromName(readString());
-                    const string valuetext = readString();
-
-                    Token value;
-                    value.kind = valueKind;
-                    value.text = valuetext;
-                    value.offset = 0;
-
-                    ROW.push_back(value);
+                if(!in){
+                    throw DatabaseFileError("Failed to read count");
                 }
 
-                TABLE.rows.push_back(ROW);
-                TABLE.rowcount++;
+                return count;
+            };
+
+            auto readString = [&in, &readCount]() {
+                uint64_t length = readCount();
+
+                string value(length, '\0');
+
+                in.read(
+                    value.data(),
+                    static_cast<streamsize>(length)
+                );
+
+                if(!in){
+                    throw DatabaseFileError("Failed to read string");
+                }
+
+                return value;
+            };
+
+            char marker[4];
+            in.read(marker, sizeof(marker));
+
+            if(!in || string(marker, 4) != "MDB3"){
+                throw DatabaseFileError(
+                    "Invalid table file format: " + filePath
+                );
             }
 
-            const uint64_t indexCount = readCount();
-            for(uint64_t idx = 0; idx < indexCount; idx++){
-                const string indexName = readString();
-                const string columnName = readString();
-                TABLE.indexColumnMap[indexName] = columnName;
+            Table TABLE;
 
+            string tableName = readString();
+            uint64_t columnCount = readCount();
+
+            TABLE.columns.reserve(columnCount);
+            for(uint64_t col = 0; col < columnCount; col++){
+                auto& column = TABLE.columns.emplace_back();
+                column.name = readString();
+                column.type = dataTypeFromName(readString());
+            }
+
+            while(true){
+                uint8_t type;
+
+                in.read(
+                    reinterpret_cast<char*>(&type),
+                    sizeof(type)
+                );
+
+                if(in.eof() && !in.bad()){
+                    break;
+                }
+
+                if(!in){
+                    throw DatabaseFileError(
+                        "Failed to read record type: " + filePath
+                    );
+                }
+
+                if(type == 1){
+                    vector<Token>ROW;
+                    for(uint64_t index = 0; index < columnCount; index++){
+
+                        const TokenKind valueKind = valueTypeFromName(readString());
+                        const string valuetext = readString();
+
+                        Token value;
+                        value.kind = valueKind;
+                        value.text = valuetext;
+                        value.offset = 0;
+
+                        ROW.push_back(value);
+                    }
+
+                    TABLE.rows.push_back(move(ROW));
+                    TABLE.rowcount++;
+                }
+                else if(type == 2){
+                    const string indexName = readString();
+                    const string columnName = readString();
+                    TABLE.indexColumnMap[indexName] = columnName;                    
+                }
+                else{
+                    throw DatabaseFileError(
+                        "Invalid record type: " + filePath
+                    );
+                }
+            }
+
+            for(const auto& [indexName, columnName] : TABLE.indexColumnMap){
                 auto columnIt = find_if(TABLE.columns.begin(), TABLE.columns.end(),
                     [&](const ColumnDefinition& column) {
                         return column.name == columnName;
                     });
+
+                if(columnIt == TABLE.columns.end()){
+                    throw DatabaseFileError(
+                        "Invalid indexed column: " + columnName
+                    );
+                }
+
                 size_t columnIndex = columnIt - TABLE.columns.begin();
 
-                unique_ptr<BPlusTree> index = make_unique<BPlusTree>();
+                auto index = make_unique<BPlusTree>();
 
                 for(size_t rowId = 0; rowId < TABLE.rowcount; rowId++){
                     const auto& row = TABLE.rows[rowId];
-                    if (row[columnIndex].kind == TokenKind::Null) {
+
+                    if(row[columnIndex].kind == TokenKind::Null){
                         continue;
                     }
+
                     double key = stod(row[columnIndex].text);
                     index->insert(key, rowId);
                 }
 
                 TABLE.indexes[columnName] = move(index);
             }
-            tables_[tableName] = std::move(TABLE);
+
+            tables_[tableName] = move(TABLE);
+
+            in.close();
         }
     }
 
@@ -279,6 +381,8 @@ namespace minidb {
 
         tables_.emplace(statement.tableName
             ,Table{statement.columns, {}, 0, {}, {}});
+        
+        createTableFile(statement.tableName);
     }
 
     void Database::createIndex(const CreateIndexStatement& statement){
@@ -322,6 +426,8 @@ namespace minidb {
 
         table.indexColumnMap[statement.indexName] = statement.indexColumn;
         table.indexes[statement.indexColumn] = move(index);
+
+        appendIndex(statement.tableName,statement.indexName,statement.indexColumn);
     }
 
     void Database::insertTable(const InsertStatement& statement){
@@ -404,6 +510,8 @@ namespace minidb {
             double key = stod(row[columnIndex].text);
             table.indexes[columnName]->insert(key, table.rowcount - 1);
         }
+
+        appendRow(statement.tableName,row);
     }
 
     void Database::selectTable(const SelectStatement& statement){

@@ -35,9 +35,8 @@ int main() {
     string sql;
     minidb::Database database;
 
-    string FILE_PATH = "minidb.db";
     try {
-        database.load(FILE_PATH);
+        database.load();
     } catch (const minidb::DatabaseFileError& e) {
         println(cerr, "Database file error: {}", e.what());
         return 1;
@@ -70,26 +69,23 @@ int main() {
             switch (statement.kind) {
                 case minidb::Statement::Kind::CreateTable:
                     database.createTable(statement.createTable);
-                    database.save(FILE_PATH);
                     println("  Table created successfully");
                     break;
 
                 case minidb::Statement::Kind::CreateIndex:
                     database.createIndex(statement.createIndex);
-                    database.save(FILE_PATH);
                     println("  Index created successfully");
                     break;
 
                 case minidb::Statement::Kind::Insert:
                     database.insertTable(statement.insert);
-                    database.save(FILE_PATH);
                     println("  Added a new row successfully");
                     break;
 
                 case minidb::Statement::Kind::Select:
                     database.selectTable(statement.select);
                     break;
-            }
+            }   
 
             } catch (const minidb::TokenizeError& e) {
                 println(cerr, "  Tokenization error: {}", e.what());
