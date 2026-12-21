@@ -1,6 +1,6 @@
 # MiniDB-Engine
 
-MiniDB is a small SQL database engine built from scratch in C++23. It parses SQL, stores rows in memory, and uses a custom B+ tree to find matching rows. Binary snapshots preserve tables and index definitions across sessions.
+MiniDB is a small SQL database engine built from scratch in C++23. It parses SQL, stores rows in memory, and uses a custom B+ tree to find matching rows. Per-table binary files preserve tables and index definitions across sessions.
 
 [Quick start](#quick-start) · [SQL support](#sql-support) · [Architecture](#architecture) · [Tests](#tests) · [Benchmark results](docs/benchmarks.md)
 
@@ -82,9 +82,9 @@ flowchart LR
 
 ### Storage and persistence
 
-MiniDB writes `minidb.db` in the working directory. **Every call to `save()` rewrites the entire database**, including all tables, after each successful `CREATE TABLE`, `CREATE INDEX`, or `INSERT`. Write cost grows with total database size.
+MiniDB creates `memory/<table>.db` in the working directory for each table. The MDB3 header stores the schema. INSERT appends a row and CREATE INDEX appends an index definition. Startup reads each file and rebuilds indexes from non-null values after loading all rows.
 
-The `MDB2` snapshot contains a table count, then each table’s name, schema, rows, and index name/column pairs. At startup, `load()` rebuilds the trees from non-null values. This keeps index metadata small and adds work at startup.
+Older MDB2 files (`minidb.db`) are not imported automatically. An incomplete record can prevent startup. See the [per-insert persistence comparison](docs/benchmarks.md#per-insert-persistence).
 
 ## Tests
 
@@ -95,12 +95,12 @@ ctest --test-dir build-validation --output-on-failure
 ```
 
 - [Unit tests](tests/unit.cpp) compare B+ tree ranges with a reference map after 3,000 shuffled insertions and cover tokenizer and parser errors.
-- [CLI integration tests](tests/integration.cmake) exercise inserts, filtering, duplicate keys, `NULL`, and index restoration across restarts.
+- [CLI integration tests](tests/integration.cmake) exercise inserts, filtering, duplicate keys, `NULL`, index restoration across restarts, append boundaries, table isolation and truncated records.
 
 ## Limitations and roadmap
 
 The database must fit in memory. Numeric keys use `double`, so very large integers can lose precision. Each `WHERE` clause supports one comparison, and the parser rejects a literal `NULL` operand.
 
-- [ ] Reduce write costs with incremental persistence.
+- [x] Reduce write costs with incremental persistence.
 - [ ] Support `AND`, `OR`, and `IS NULL`.
 - [ ] Strengthen file validation and error handling.

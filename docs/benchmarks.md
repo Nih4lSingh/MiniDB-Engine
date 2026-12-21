@@ -57,21 +57,34 @@ Ratios above 1 favor the index. The faster method changed between 2.5% and 5% in
 
 Each row reports median latency over 31 paired queries after two warmups. The benchmark uses seeded range starts and alternates which method runs first. The earlier benchmark times batches and accumulates a checksum during the scan. This one times individual queries and includes building both result vectors. It excludes verification, tree construction, SQL processing, row retrieval, and disk I/O.
 
-## Memory, insertion and persistence baseline
+## Per-insert persistence
 
-Windows Release build. Run from the project root after configuring build-validation.
+Each INSERT persisted one row. MDB2 (bd0ea8f) called save() after each mutation as the old CLI did. MDB3 (3b25e21) appended each row inside insertTable(). Both used one table with three ascending INT columns and zero or one prebuilt index.
 
-```powershell
-cmake --build build-validation --target minidb_storage
-foreach ($n in 1000,10000,100000,1000000) {
-    foreach ($i in 0,1,3) {
-        .\build-validation\minidb_storage.exe $n $i
-        if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
-    }
-}
-```
+| Rows | Indexes | MDB2 insert ms | MDB3 insert ms | Speedup | MDB2 load ms | MDB3 load ms |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 0 | 178.12 | 16.91 | 10.5x | 6.73 | 3.82 |
+| 100 | 1 | 178.33 | 31.78 | 5.6x | 6.12 | 9.62 |
+| 1,000 | 0 | 2,838.88 | 169.78 | 16.7x | 7.74 | 5.79 |
+| 1,000 | 1 | 3,740.74 | 150.50 | 24.9x | 8.36 | 6.39 |
+| 3,000 | 0 | 11,540.40 | 569.22 | 20.3x | 7.88 | 7.27 |
+| 3,000 | 1 | 12,863.30 | 753.45 | 17.1x | 9.80 | 12.94 |
 
-Each line reports rows, index count, private memory growth (MiB), total insertion time (ms), save time (ms), load time (ms), and snapshot bytes. Runs with zero indexes also report separate index construction timings before these fields.
+Speedup = median MDB2 insert time / median MDB3 insert time. [All 36 measurements](storage-results.csv) used Windows UCRT64 GCC 16.2, C++23, -O3 and three fresh processes per configuration, reversing order on trial two. Insert time includes value generation, index maintenance and file writes. It excludes schema setup, parsing and loading. Load measures an immediate reopen including index reconstruction. These are buffered writes without forced disk synchronization. Cache effects and background activity can affect timings.
+
+The comparison stops at 3,000 rows because repeated snapshots write a quadratic total number of bytes. The extra record tags slightly increase MDB3 file size. At 3,000 rows without indexes the file grew from 230,787 to 233,763 bytes.
+
+Run with Git and MSYS2 UCRT64 g++ on PATH and commit bd0ea8f available locally.
+
+~~~powershell
+./benchmarks/compare_storage.ps1 | Set-Content results.csv
+~~~
+
+For just the current version, run `./build-validation/minidb_storage.exe 3000 1`. Fields are rows, indexes, private MiB growth, total insert ms, file bytes and load ms. Unindexed runs also time subsequent index creation.
+
+## Historical MDB2 memory and snapshot baseline
+
+The earlier benchmark at bd0ea8f saved once after the batch. Its insert timings exclude persistence and cannot be used to calculate the speedup above.
 
 | Rows | Indexes | Private MiB | Insert ms | Save ms | Load ms | File bytes |
 |---:|---:|---:|---:|---:|---:|---:|
