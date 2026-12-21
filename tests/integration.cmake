@@ -1,0 +1,37 @@
+file(MAKE_DIRECTORY "${TEST_DIR}")
+file(REMOVE "${TEST_DIR}/minidb.db")
+file(WRITE "${TEST_DIR}/setup.sql" "CREATE TABLE users (id INT, score FLOAT, name TEXT);\nINSERT INTO users VALUES (1, 10, 'Asha');\nINSERT INTO users VALUES (2, 20, 'Ben');\nINSERT INTO users VALUES (3, NULL, 'Cara');\nCREATE INDEX score_idx ON users (score);\nINSERT INTO users VALUES (4, 20, 'Dina');\n")
+execute_process(COMMAND "${MINIDB}" WORKING_DIRECTORY "${TEST_DIR}"
+    INPUT_FILE "${TEST_DIR}/setup.sql" OUTPUT_VARIABLE setup ERROR_VARIABLE errors RESULT_VARIABLE status)
+if(NOT status EQUAL 0 OR NOT errors STREQUAL "")
+    message(FATAL_ERROR "Setup failed: ${status} ${errors} ${setup}")
+endif()
+
+function(check_query sql expected)
+    file(WRITE "${TEST_DIR}/query.sql" "${sql}\n")
+    execute_process(COMMAND "${MINIDB}" WORKING_DIRECTORY "${TEST_DIR}"
+        INPUT_FILE "${TEST_DIR}/query.sql" OUTPUT_VARIABLE output ERROR_VARIABLE errors RESULT_VARIABLE status)
+    if(NOT status EQUAL 0 OR NOT errors STREQUAL "")
+        message(FATAL_ERROR "Query failed: ${sql}: ${status} ${errors}")
+    endif()
+    foreach(name IN ITEMS Asha Ben Cara Dina)
+        string(FIND "${output}" "'${name}'" position)
+        if(name IN_LIST expected AND position EQUAL -1)
+            message(FATAL_ERROR "Missing ${name} for ${sql}: ${output}")
+        elseif(NOT name IN_LIST expected AND NOT position EQUAL -1)
+            message(FATAL_ERROR "Unexpected ${name} for ${sql}: ${output}")
+        endif()
+    endforeach()
+endfunction()
+
+check_query("SELECT name FROM users WHERE score >= 20;" "Ben;Dina")
+check_query("SELECT name FROM users WHERE 20 > score;" "Asha")
+check_query("SELECT name FROM users WHERE score = 20;" "Ben;Dina")
+check_query("SELECT name FROM users WHERE score != 20;" "Asha")
+file(WRITE "${TEST_DIR}/duplicate.sql" "CREATE INDEX score_idx ON users (score);\n")
+execute_process(COMMAND "${MINIDB}" WORKING_DIRECTORY "${TEST_DIR}"
+    INPUT_FILE "${TEST_DIR}/duplicate.sql" OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+if(NOT errors MATCHES "already exists")
+    message(FATAL_ERROR "Index definition was not restored: ${output} ${errors}")
+endif()
+
