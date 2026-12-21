@@ -1,0 +1,102 @@
+# MiniDB benchmarks
+
+[Back to MiniDB](../README.md) · [Build instructions](../README.md#quick-start)
+
+Run the commands from the project root after building in Release mode.
+
+## Range lookup by dataset size
+
+```powershell
+.\build-validation\minidb_benchmark.exe
+```
+
+The benchmark compares B+ tree range lookups against a linear scan of numeric keys. It uses 300 seeded queries, each matching 10 keys, and reports the median time per query across five runs. It also checks that both paths produce the same checksum. Times depend on the machine and build settings.
+
+### Measured results
+
+Release build, Windows, GCC 16.2.0 (MSYS2 UCRT64). One local run, times rounded.
+
+**Speedup = linear scan time per query ÷ B+ tree lookup time per query**
+
+| Rows | Build tree (ms) | Index (µs/query) | Scan (µs/query) | Speedup |
+|---:|---:|---:|---:|---:|
+| 1,000 | 0.511 | 0.226 | 0.532 | 2.4× |
+| 10,000 | 4.219 | 0.285 | 5.225 | 18.3× |
+| 100,000 | 41.669 | 2.410 | 52.392 | 21.7× |
+| 1,000,000 | 911.064 | 5.146 | 1,059.600 | 205.9× |
+
+For 1,000,000 rows, 1,059.600 ÷ 5.146 ≈ 205.9×. This comparison excludes the time to build the index.
+
+These measurements cover in-memory numeric range lookups, excluding SQL parsing, printing and disk I/O. They do not measure every query workload.
+
+
+
+
+## Selectivity benchmark
+
+Run `.\build-validation\minidb_selectivity.exe` after the Release build above.
+
+Selectivity is the percentage of keys a query matches. This run used one million distinct numeric keys inserted in ascending order. Each lookup returned a vector of matching row IDs. Both paths produced identical vectors and the expected counts in every trial.
+
+| Matches | Selectivity | Index (µs) | Scan (µs) | Scan time ÷ index time |
+|---:|---:|---:|---:|---:|
+| 1 | 0.0001% | 5.4 | 662.8 | 122.74× |
+| 10 | 0.001% | 6.1 | 578.7 | 94.87× |
+| 100 | 0.01% | 9.2 | 566.9 | 61.62× |
+| 1,000 | 0.1% | 32.5 | 514.4 | 15.83× |
+| 10,000 | 1% | 252.7 | 638.6 | 2.53× |
+| 25,000 | 2.5% | 632.6 | 680.5 | 1.08× |
+| 50,000 | 5% | 1,269.7 | 678.3 | 0.53× |
+| 75,000 | 7.5% | 1,988.9 | 759.7 | 0.38× |
+| 100,000 | 10% | 2,645.4 | 786.7 | 0.30× |
+| 200,000 | 20% | 6,612.6 | 1,445.1 | 0.22× |
+| 500,000 | 50% | 16,105.2 | 2,490.5 | 0.15× |
+| 1,000,000 | 100% | 29,296.9 | 3,666.1 | 0.13× |
+
+Ratios above 1 favor the index. The faster method changed between 2.5% and 5% in this local Release run. The crossover can vary with hardware, data layout, and query workload.
+
+Each row reports median latency over 31 paired queries after two warmups. The benchmark uses seeded range starts and alternates which method runs first. The earlier benchmark times batches and accumulates a checksum during the scan. This one times individual queries and includes building both result vectors. It excludes verification, tree construction, SQL processing, row retrieval, and disk I/O.
+
+## Memory, insertion and persistence baseline
+
+Windows Release build. Run from the project root after configuring build-validation.
+
+```powershell
+cmake --build build-validation --target minidb_storage
+foreach ($n in 1000,10000,100000,1000000) {
+    foreach ($i in 0,1,3) {
+        .\build-validation\minidb_storage.exe $n $i
+        if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+    }
+}
+```
+
+Each line reports rows, index count, private memory growth (MiB), total insertion time (ms), save time (ms), load time (ms), and snapshot bytes. Runs with zero indexes also report separate index construction timings before these fields.
+
+| Rows | Indexes | Private MiB | Insert ms | Save ms | Load ms | File bytes |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 0 | 0.18 | 0.27 | 0.66 | 4.82 | 74,787 |
+| 1,000 | 1 | 0.38 | 0.89 | 0.62 | 8.51 | 74,809 |
+| 1,000 | 3 | 0.85 | 2.10 | 0.58 | 6.24 | 74,853 |
+| 10,000 | 0 | 2.06 | 2.54 | 3.23 | 11.35 | 776,790 |
+| 10,000 | 1 | 4.20 | 8.36 | 2.61 | 12.32 | 776,812 |
+| 10,000 | 3 | 8.54 | 20.42 | 3.20 | 22.01 | 776,856 |
+| 100,000 | 0 | 19.19 | 30.49 | 27.30 | 45.95 | 8,066,793 |
+| 100,000 | 1 | 39.71 | 95.99 | 26.96 | 95.57 | 8,066,815 |
+| 100,000 | 3 | 81.31 | 230.29 | 26.47 | 245.07 | 8,066,859 |
+| 1,000,000 | 0 | 182.84 | 325.44 | 346.82 | 378.69 | 83,666,796 |
+| 1,000,000 | 1 | 388.25 | 1,063.83 | 308.03 | 1,100.50 | 83,666,818 |
+| 1,000,000 | 3 | 804.69 | 2,511.87 | 320.98 | 2,470.51 | 83,666,862 |
+
+Each configuration ran once in a fresh process with three ascending, distinct INT columns. Private memory growth measures committed process memory above the empty table baseline, including allocator overhead. At one million rows, one index added about 205 MiB (+112%) and three added 622 MiB (+340%).
+
+Insertion includes generating values and updating indexes. It excludes SQL parsing and per-row saves. Each run writes one complete snapshot to a temporary directory and immediately reloads it. Load includes rebuilding any indexes. OS caching and timing noise affect these measurements. Save measures the function call without forcing physical disk synchronization.
+
+Separate CREATE INDEX timings on the restored unindexed table estimate rebuild costs. Three indexes include the first. These times are independent of the load measurements.
+
+| Rows | One index (ms) | Three indexes (ms) |
+|---:|---:|---:|
+| 1,000 | 0.53 | 1.51 |
+| 10,000 | 7.53 | 17.57 |
+| 100,000 | 70.30 | 197.41 |
+| 1,000,000 | 657.16 | 2,107.94 |
