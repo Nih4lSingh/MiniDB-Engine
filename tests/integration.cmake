@@ -96,6 +96,14 @@ check_query("SELECT label FROM readings WHERE n = -1;" "extra")
 check_query("SELECT label FROM readings WHERE -2 > n;" "cold")
 check_query("SELECT label FROM readings WHERE temp = -7.0;" "cold")
 
+# Verify both scan and indexed predicates after rebuilding the indexes.
+check_query("SELECT label FROM readings WHERE n < temp;" "cold;cool;extra")
+check_query("SELECT label FROM readings WHERE -0.25 >= temp;" "cold;cool;extra")
+check_query("SELECT label FROM readings WHERE -0.25 <= temp;" "cool;extra;zero;warm")
+check_query("SELECT label FROM readings WHERE 'zero' = label;" "zero")
+check_query("SELECT label FROM readings WHERE 2 < 1;" "")
+check_query("SELECT label FROM readings WHERE 'a' < 'b';" "cold;cool;extra;zero;warm;missing")
+
 # A row tag without any cells must fail during startup.
 string(ASCII 1 row_tag)
 file(APPEND "${users}" "${row_tag}")

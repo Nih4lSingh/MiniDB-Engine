@@ -8,6 +8,9 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdint>
+#include <optional>
+#include <limits>
+#include <numeric>
 
 using namespace std;
 
@@ -89,6 +92,59 @@ namespace minidb {
     }
 
     namespace {
+        unique_ptr<BPlusTree> buildIndex(const Table& table, size_t column) {
+            auto tree = make_unique<BPlusTree>();
+            for (size_t id = 0; id < table.rows.size(); ++id) {
+                const auto& cell = table.rows[id][column];
+                if (cell.kind != TokenKind::Null) tree->insert(stod(cell.text), id);
+            }
+            return tree;
+        }
+
+        size_t resolveColumn(const Table& table, const string& tableName, const string& name,
+                             const string& context = "") {
+            auto it = ranges::find(table.columns, name, &ColumnDefinition::name);
+            if (it == table.columns.end()) {
+                throw ExecutionError("Column '" + name + "'" + context + " does not exist in table '" + tableName + "'.");
+            }
+            return it - table.columns.begin();
+        }
+
+        vector<size_t> resolveColumns(const Table& table, const string& tableName, const vector<string>& names) {
+            vector<size_t> columns;
+            if (names.empty()) {
+                columns.resize(table.columns.size());
+                iota(columns.begin(), columns.end(), size_t{0});
+            } else {
+                for (const auto& name : names) columns.push_back(resolveColumn(table, tableName, name));
+            }
+            return columns;
+        }
+
+        optional<size_t> resolveOperand(const Table& table, const string& tableName,
+                                        const Token& operand, const string& side) {
+            if (operand.kind == TokenKind::Identifier) {
+                return resolveColumn(table, tableName, operand.text, " on the " + side + " side of WHERE");
+            }
+            if (operand.kind == TokenKind::String || operand.kind == TokenKind::Number) return nullopt;
+            throw ExecutionError("Invalid " + side + " operand in WHERE clause; expected a column name or literal.");
+        }
+
+        bool compareValues(const Token& lhs, const Token& rhs, TokenKind op) {
+            if (lhs.kind == TokenKind::Null || rhs.kind == TokenKind::Null) return false;
+            if (lhs.kind == TokenKind::String) return check(lhs.text, rhs.text, op);
+            return check(stod(lhs.text), stod(rhs.text), op);
+        }
+
+        pair<BPlusTree::range, BPlusTree::range> indexBounds(TokenKind op, double key, bool columnOnLeft) {
+            if (op == TokenKind::EqualTo) return {{key, true}, {key, true}};
+            const bool greater = op == TokenKind::GreaterThan || op == TokenKind::GreaterThanEqual;
+            const bool inclusive = op == TokenKind::GreaterThanEqual || op == TokenKind::LesserThanEqual;
+            // A literal on the left reverses the direction of the range.
+            if (greater == columnOnLeft) return {{key, inclusive}, {numeric_limits<double>::max(), true}};
+            return {{numeric_limits<double>::lowest(), true}, {key, inclusive}};
+        }
+
         void writeString(ostream& out, const string& value) {
             const uint64_t length = value.size();
             out.write(reinterpret_cast<const char*>(&length), sizeof(length));
@@ -288,20 +344,7 @@ namespace minidb {
 
                 size_t columnIndex = columnIt - TABLE.columns.begin();
 
-                auto index = make_unique<BPlusTree>();
-
-                for(size_t rowId = 0; rowId < TABLE.rowcount; rowId++){
-                    const auto& row = TABLE.rows[rowId];
-
-                    if(row[columnIndex].kind == TokenKind::Null){
-                        continue;
-                    }
-
-                    double key = stod(row[columnIndex].text);
-                    index->insert(key, rowId);
-                }
-
-                TABLE.indexes[columnName] = move(index);
+                TABLE.indexes[columnName] = buildIndex(TABLE, columnIndex);
             }
 
             tables_[tableName] = move(TABLE);
@@ -348,17 +391,7 @@ namespace minidb {
             throw ExecutionError("Cannot create an index on non-numeric column '" + statement.indexColumn + "'.");
         }
 
-        unique_ptr<BPlusTree> index = make_unique<BPlusTree>();
-
-        for(size_t rowId = 0; rowId < tableIt->second.rowcount; rowId++){
-            const auto& row = table.rows[rowId];
-            if (row[columnIndex].kind == TokenKind::Null) {
-                continue;
-            }
-            double key = stod(row[columnIndex].text);
-            index->insert(key, rowId);
-        }
-
+        auto index = buildIndex(table, columnIndex);
         appendIndex(statement.tableName,statement.indexName,statement.indexColumn);
         table.indexColumnMap[statement.indexName] = statement.indexColumn;
         table.indexes[statement.indexColumn] = move(index);
@@ -372,23 +405,7 @@ namespace minidb {
         Table& table = tableIt->second;
 
         vector<Token>values = statement.values;
-        vector<ColumnDefinition> targetColumns;
-
-        if(statement.columns.empty()){
-            targetColumns = table.columns;
-        }
-        else{
-            for(const auto& name : statement.columns){
-                auto columnIt = find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == name;
-                    });
-                if(columnIt == table.columns.end()){
-                    throw ExecutionError("Column '" + name + "' does not exist in table '" + statement.tableName + "'.");
-                }
-                targetColumns.push_back(*columnIt);
-            }
-        }
+        const auto targetColumns = resolveColumns(table, statement.tableName, statement.columns);
         if (values.size() != targetColumns.size()) {
             throw ExecutionError("INSERT has " + to_string(values.size()) + " values for " + to_string(targetColumns.size()) + " columns.");
         }
@@ -397,19 +414,16 @@ namespace minidb {
         vector <Token> row(table.columns.size(), nullValue);
 
         for (size_t i = 0; i < values.size(); i++){
-            if(!valueMatchesType(values[i],targetColumns[i].type)){
+            const auto idx = targetColumns[i];
+            const auto& column = table.columns[idx];
+            if(!valueMatchesType(values[i], column.type)){
                 throw ExecutionError(
-                    "Datatype mismatch for column '" + targetColumns[i].name +
-                    "': expected " + dataTypeName(targetColumns[i].type) +
+                    "Datatype mismatch for column '" + column.name +
+                    "': expected " + dataTypeName(column.type) +
                     ", got " + valueTypeName(values[i].kind));
             }
 
-            size_t idx = (find_if(table.columns.begin(), table.columns.end(),
-                [&](const ColumnDefinition& column) {
-                    return column.name == targetColumns[i].name;
-                    })) - table.columns.begin();
-
-            switch (targetColumns[i].type) {
+            switch (column.type) {
                 case DataType::Float:
                     if(values[i].kind != TokenKind::Null && find(values[i].text.begin(),values[i].text.end(),'.') == values[i].text.end()){
                         values[i].text += ".0";
@@ -417,7 +431,7 @@ namespace minidb {
                     break;
                 case DataType::Integer:
                     if(find(values[i].text.begin(),values[i].text.end(),'.') != values[i].text.end()){
-                        throw ExecutionError("Column '" + targetColumns[i].name + "' expects INT, but received a decimal value.");
+                        throw ExecutionError("Column '" + column.name + "' expects INT, but received a decimal value.");
                     }
                     break;
                 case DataType::Text:
@@ -460,405 +474,65 @@ namespace minidb {
         }
         const Table& table = tableIt->second;
 
-        vector<ColumnDefinition> targetColumns;
-
-        if(statement.columns.empty()){
-            targetColumns = table.columns;
-        }
-        else{
-            for(const auto& name : statement.columns){
-                auto columnIt = find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == name;
-                    });
-                if(columnIt == table.columns.end()){
-                    throw ExecutionError("Column '" + name + "' does not exist in table '" + statement.tableName + "'.");
-                }
-                targetColumns.push_back(*columnIt);
-            }
-        }
-
-        bool decision = false;
-        int LcolIndex = -1;
-        int RcolIndex = -1;
-        const bool nullCheck = statement.condition && statement.expression.kind != Where::Kind::Comparison;
+        const auto columns = resolveColumns(table, statement.tableName, statement.columns);
+        const auto& expr = statement.expression;
+        const bool comparison = statement.condition && expr.kind == Where::Kind::Comparison;
+        optional<size_t> left, right;
+        bool constantMatch = true;
         if (statement.condition) {
-            if(statement.expression.LHS.kind == TokenKind::Identifier){
-                string name = statement.expression.LHS.text;
-                auto columnIt = find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == name;
-                    });
-                if(columnIt == table.columns.end()){
-                    throw ExecutionError("Column '" + name + "' on the left side of WHERE does not exist in table '" + statement.tableName + "'.");
-                }
-                LcolIndex = columnIt - table.columns.begin();
-            }
+            left = resolveOperand(table, statement.tableName, expr.LHS, "left");
         }
-
-        if (statement.condition && !nullCheck) {
-
-            if(statement.expression.LHS.kind != TokenKind::Identifier 
-                && statement.expression.LHS.kind != TokenKind::String
-                && statement.expression.LHS.kind != TokenKind::Number){
-                    throw ExecutionError("Invalid left operand in WHERE clause; expected a column name or literal.");
+        if (comparison) {
+            right = resolveOperand(table, statement.tableName, expr.RHS, "right");
+            if (!left && !right) {
+                if (expr.LHS.kind != expr.RHS.kind) {
+                    throw ExecutionError("WHERE operands have incompatible types ('" +
+                        valueTypeName(expr.LHS.kind) + "' and '" + valueTypeName(expr.RHS.kind) + "').");
+                }
+                constantMatch = compareValues(expr.LHS, expr.RHS, expr.Operator.kind);
+            } else {
+                const auto isText = [&](optional<size_t> col, const Token& token) {
+                    return col ? table.columns[*col].type == DataType::Text : token.kind == TokenKind::String;
                 };
-
-            if(statement.expression.RHS.kind != TokenKind::Identifier 
-                && statement.expression.RHS.kind != TokenKind::String
-                && statement.expression.RHS.kind != TokenKind::Number){
-                    throw ExecutionError("Invalid right operand in WHERE clause; expected a column name or literal.");
-                };
-            
-            if(statement.expression.LHS.kind != TokenKind::Identifier 
-                && statement.expression.RHS.kind != TokenKind::Identifier){
-
-                if(statement.expression.RHS.kind != statement.expression.LHS.kind){
-                    throw ExecutionError("WHERE operands have incompatible types ('" + valueTypeName(statement.expression.LHS.kind) + "' and '" + valueTypeName(statement.expression.RHS.kind) + "').");
-                }
-
-                if(statement.expression.LHS.kind == TokenKind::Number){
-                    double L = stod(statement.expression.LHS.text);
-                    double R = stod(statement.expression.RHS.text);
-
-                    switch(statement.expression.Operator.kind){
-                        case TokenKind::EqualTo: decision = L == R; break;
-                        case TokenKind::NotEqualTo: decision = L != R; break;
-                        case TokenKind::GreaterThan: decision = L > R; break;
-                        case TokenKind::GreaterThanEqual: decision = L >= R; break;
-                        case TokenKind::LesserThan: decision = L < R; break;
-                        case TokenKind::LesserThanEqual: decision = L <= R; break;
-                        default: break;
-                    }
-                }
-
-                if(statement.expression.LHS.kind == TokenKind::String){
-                    string L = statement.expression.LHS.text;
-                    string R = statement.expression.RHS.text;
-
-                    switch(statement.expression.Operator.kind){
-                        case TokenKind::EqualTo: decision = L == R; break;
-                        case TokenKind::NotEqualTo: decision = L != R; break;
-                        case TokenKind::GreaterThan: decision = L > R; break;
-                        case TokenKind::GreaterThanEqual: decision = L >= R; break;
-                        case TokenKind::LesserThan: decision = L < R; break;
-                        case TokenKind::LesserThanEqual: decision = L <= R; break;
-                        default: break;
-                    }
-                }
-            }
-
-
-
-            if(statement.expression.RHS.kind == TokenKind::Identifier){
-                string name = statement.expression.RHS.text;
-                auto columnIt = find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == name;
-                    });
-                if(columnIt == table.columns.end()){
-                    throw ExecutionError("Column '" + name + "' on the right side of WHERE does not exist in table '" + statement.tableName + "'.");
-                }
-                RcolIndex = columnIt - table.columns.begin();
-            }
-
-            if (statement.expression.LHS.kind == TokenKind::Identifier 
-                && statement.expression.RHS.kind == TokenKind::Identifier){
-                string Lname = statement.expression.LHS.text, Rname = statement.expression.RHS.text;
-
-                auto Lcolumn = *find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == Lname;
-                    });
-                auto Rcolumn = *find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == Rname;
-                    });
-                
-                if((Lcolumn.type != Rcolumn.type) 
-                    && (Rcolumn.type == DataType::Text 
-                    || Lcolumn.type == DataType::Text)){
-                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
-                }
-            }
-            else if(statement.expression.LHS.kind == TokenKind::Identifier){
-                string Lname = statement.expression.LHS.text;
-
-                auto Lcolumn = *find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == Lname;
-                    });
-                if(Lcolumn.type == DataType::Text 
-                    && statement.expression.RHS.kind != TokenKind::String){
-                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
-                }
-                if((Lcolumn.type == DataType::Float || Lcolumn.type == DataType::Integer) 
-                    && statement.expression.RHS.kind != TokenKind::Number){
-                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
-                }
-            }
-            else if(statement.expression.RHS.kind == TokenKind::Identifier){
-                string Rname = statement.expression.RHS.text;
-
-                auto Rcolumn = *find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == Rname;
-                    });
-                if(Rcolumn.type == DataType::Text 
-                    && statement.expression.LHS.kind != TokenKind::String){
-                    throw ExecutionError("WHERE operand type does not match the referenced column type.");
-                }
-                if((Rcolumn.type == DataType::Float || Rcolumn.type == DataType::Integer) 
-                    && statement.expression.LHS.kind != TokenKind::Number){
+                if (isText(left, expr.LHS) != isText(right, expr.RHS)) {
                     throw ExecutionError("WHERE operand type does not match the referenced column type.");
                 }
             }
         }
 
-        for (const auto& column : targetColumns){
-            print("| {} | ", column.name);
-        }
+        for (auto idx : columns) print("| {} | ", table.columns[idx].name);
         println();
+        if (!constantMatch) return;
+        const auto printRow = [&](const vector<Token>& row) {
+            for (auto idx : columns) print("| {} | ", row[idx].text);
+            println();
+        };
 
-        vector <size_t> colIndex;
-        for (size_t i = 0; i < targetColumns.size(); i++){
-            size_t idx = (find_if(table.columns.begin(), table.columns.end(),
-                [&](const ColumnDefinition& column) {
-                    return column.name == targetColumns[i].name;
-                    })) - table.columns.begin();
-            colIndex.push_back(idx);
-        }
-
-        if (statement.condition && !nullCheck) {
-
-            BPlusTree::range lowerBound, upperBound;
-
-            if(statement.expression.Operator.kind == TokenKind::EqualTo) {
-
-                const Token* columnOperand = nullptr;
-                const Token* numberOperand = nullptr;
-
-                if (statement.expression.LHS.kind == TokenKind::Identifier &&
-                    statement.expression.RHS.kind == TokenKind::Number) {
-                    columnOperand = &statement.expression.LHS;
-                    numberOperand = &statement.expression.RHS;
+        if (comparison && left.has_value() != right.has_value()) {
+            const auto& column = left ? expr.LHS : expr.RHS;
+            const auto& literal = left ? expr.RHS : expr.LHS;
+            auto index = table.indexes.find(column.text);
+            if (index != table.indexes.end() && literal.kind == TokenKind::Number &&
+                expr.Operator.kind != TokenKind::NotEqualTo) {
+                const auto [low, high] = indexBounds(expr.Operator.kind, stod(literal.text), left.has_value());
+                for (auto id : index->second->findRange(low, high)) {
+                    if (id >= table.rows.size()) throw ExecutionError("Index contains an invalid row ID");
+                    printRow(table.rows[id]);
                 }
-
-                else if (statement.expression.RHS.kind == TokenKind::Identifier &&
-                        statement.expression.LHS.kind == TokenKind::Number) {
-                    columnOperand = &statement.expression.RHS;
-                    numberOperand = &statement.expression.LHS;
-                }
-
-                if (columnOperand != nullptr) {
-
-                    auto indexIt = table.indexes.find(columnOperand->text);
-
-                    if (indexIt != table.indexes.end()) {
-                        double key = stod(numberOperand->text);
-                        lowerBound = {key, true};
-                        upperBound = {key, true};
-                        vector<BPlusTree::RowId> rowIds = indexIt->second->findRange(lowerBound, upperBound);
-
-                        for (BPlusTree::RowId rowId : rowIds) {
-                            if (rowId >= table.rows.size()) {
-                                throw ExecutionError("Index contains an invalid row ID");
-                            }
-
-                            const auto& row = table.rows[rowId];
-                            for (size_t idx : colIndex) {
-                                print("| {} | ", row[idx].text);
-                            }
-                            println();
-                        }
-
-                        return;
-                    }
-                }
-            }
-
-            if(statement.expression.Operator.kind == TokenKind::GreaterThan 
-                || statement.expression.Operator.kind == TokenKind::GreaterThanEqual) {
-
-                const Token* columnOperand = nullptr;
-                const Token* numberOperand = nullptr;
-
-                if (statement.expression.LHS.kind == TokenKind::Identifier &&
-                    statement.expression.RHS.kind == TokenKind::Number) {
-                    columnOperand = &statement.expression.LHS;
-                    numberOperand = &statement.expression.RHS;
-                }
-
-                else if (statement.expression.RHS.kind == TokenKind::Identifier &&
-                        statement.expression.LHS.kind == TokenKind::Number) {
-                    columnOperand = &statement.expression.RHS;
-                    numberOperand = &statement.expression.LHS;
-                }
-
-                if (columnOperand != nullptr) {
-
-                    if(statement.expression.LHS.kind == TokenKind::Identifier){
-                        double key = stod(numberOperand->text);
-                        if(statement.expression.Operator.kind == TokenKind::GreaterThan){
-                            lowerBound = {key, false};
-                        } else {
-                            lowerBound = {key, true};
-                        }
-                        upperBound = {std::numeric_limits<double>::max(), true};
-                    } else {
-                        double key = stod(numberOperand->text);
-                        lowerBound = {std::numeric_limits<double>::lowest(), true};
-                        if(statement.expression.Operator.kind == TokenKind::GreaterThan){
-                            upperBound = {key, false};
-                        } else {
-                            upperBound = {key, true};
-                        }
-                    }
-
-                    auto indexIt = table.indexes.find(columnOperand->text);
-
-                    if (indexIt != table.indexes.end()) {
-                        vector<BPlusTree::RowId> rowIds = indexIt->second->findRange(lowerBound, upperBound);
-
-                        for (BPlusTree::RowId rowId : rowIds) {
-                            if (rowId >= table.rows.size()) {
-                                throw ExecutionError("Index contains an invalid row ID");
-                            }
-
-                            const auto& row = table.rows[rowId];
-                            for (size_t idx : colIndex) {
-                                print("| {} | ", row[idx].text);
-                            }
-                            println();
-                        }
-
-                        return;
-                    }
-                }
-            }
-
-            if(statement.expression.Operator.kind == TokenKind::LesserThan 
-                || statement.expression.Operator.kind == TokenKind::LesserThanEqual) {
-
-                const Token* columnOperand = nullptr;
-                const Token* numberOperand = nullptr;
-
-                if (statement.expression.LHS.kind == TokenKind::Identifier &&
-                    statement.expression.RHS.kind == TokenKind::Number) {
-                    columnOperand = &statement.expression.LHS;
-                    numberOperand = &statement.expression.RHS;
-                }
-
-                else if (statement.expression.RHS.kind == TokenKind::Identifier &&
-                        statement.expression.LHS.kind == TokenKind::Number) {
-                    columnOperand = &statement.expression.RHS;
-                    numberOperand = &statement.expression.LHS;
-                }
-
-                if (columnOperand != nullptr) {
-
-                    if(statement.expression.LHS.kind == TokenKind::Identifier){
-                        double key = stod(numberOperand->text);
-                        if(statement.expression.Operator.kind == TokenKind::LesserThan){
-                            upperBound = {key, false};
-                        } else {
-                            upperBound = {key, true};
-                        }
-                        lowerBound = {std::numeric_limits<double>::lowest(), true};
-                    } else {
-                        double key = stod(numberOperand->text);
-                        upperBound = {std::numeric_limits<double>::max(), true};
-                        if(statement.expression.Operator.kind == TokenKind::LesserThan){
-                            lowerBound = {key, false};
-                        } else {
-                            lowerBound = {key, true};
-                        }
-                    }
-
-                    auto indexIt = table.indexes.find(columnOperand->text);
-
-                    if (indexIt != table.indexes.end()) {
-                        vector<BPlusTree::RowId> rowIds = indexIt->second->findRange(lowerBound, upperBound);
-
-                        for (BPlusTree::RowId rowId : rowIds) {
-                            if (rowId >= table.rows.size()) {
-                                throw ExecutionError("Index contains an invalid row ID");
-                            }
-
-                            const auto& row = table.rows[rowId];
-                            for (size_t idx : colIndex) {
-                                print("| {} | ", row[idx].text);
-                            }
-                            println();
-                        }
-
-                        return;
-                    }
-                }
+                return;
             }
         }
 
         for (const auto& row : table.rows) {
-            bool matches = true;
-
-            if (nullCheck) {
-                const auto& operand = LcolIndex >= 0 ? row[LcolIndex] : statement.expression.LHS;
-                matches = (operand.kind == TokenKind::Null) == (statement.expression.kind == Where::Kind::IsNull);
-            } else if (statement.condition) {
-                const auto& LHS = statement.expression.LHS;
-                const auto& RHS = statement.expression.RHS;
-                auto op = statement.expression.Operator.kind;
-
-                if (LHS.kind != TokenKind::Identifier && RHS.kind != TokenKind::Identifier) {
-                    matches = decision;
-                }
-                else if (LHS.kind == TokenKind::Identifier &&
-                        RHS.kind == TokenKind::Identifier) {
-                    if(row[LcolIndex].kind == TokenKind::Null || row[RcolIndex].kind == TokenKind::Null){
-                        continue;
-                    }
-                    if (table.columns[LcolIndex].type == DataType::Text) {
-                        matches = check(row[LcolIndex].text, row[RcolIndex].text, op);
-                    } else {
-                        double L = stod(row[LcolIndex].text);
-                        double R = stod(row[RcolIndex].text);
-                        matches = check(L, R, op);
-                    }
-                }
-                else if (LHS.kind == TokenKind::Identifier) {
-                    if(row[LcolIndex].kind == TokenKind::Null){
-                        continue;
-                    }
-                    if (RHS.kind == TokenKind::String) {
-                        matches = check(row[LcolIndex].text, RHS.text, op);
-                    } else {
-                        double L = stod(row[LcolIndex].text);
-                        double R = stod(RHS.text);
-                        matches = check(L, R, op);
-                    }
-                }
-                else {
-                    if(row[RcolIndex].kind == TokenKind::Null){
-                        continue;
-                    }
-                    if (LHS.kind == TokenKind::String) {
-                        matches = check(LHS.text, row[RcolIndex].text, op);
-                    } else {
-                        double L = stod(LHS.text);
-                        double R = stod(row[RcolIndex].text);
-                        matches = check(L, R, op);
-                    }
-                }
+            if (statement.condition && !comparison) {
+                const auto& operand = left ? row[*left] : expr.LHS;
+                if ((operand.kind == TokenKind::Null) != (expr.kind == Where::Kind::IsNull)) continue;
+            } else if (comparison && (left || right)) {
+                const auto& lhs = left ? row[*left] : expr.LHS;
+                const auto& rhs = right ? row[*right] : expr.RHS;
+                if (!compareValues(lhs, rhs, expr.Operator.kind)) continue;
             }
-
-            if (!matches) {
-                continue;
-            }
-
-            for (size_t idx : colIndex) {
-                print("| {} | ", row[idx].text);
-            }
-            println();
+            printRow(row);
         }
     }
 }
