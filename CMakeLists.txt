@@ -34,6 +34,10 @@ if(BUILD_TESTING)
     add_executable(minidb_tests tests/unit.cpp)
     target_link_libraries(minidb_tests PRIVATE minidb_core)
     add_test(NAME minidb_unit COMMAND minidb_tests)
+    add_executable(storage_failures tests/storage_failures.cpp)
+    target_link_libraries(storage_failures PRIVATE minidb_core)
+    add_test(NAME storage_failures COMMAND storage_failures)
+    set_tests_properties(storage_failures PROPERTIES FAIL_REGULAR_EXPRESSION "ghost")
     add_test(NAME minidb_cli_integration
         COMMAND ${CMAKE_COMMAND} -DMINIDB=$<TARGET_FILE:minidb>
             -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/integration-data

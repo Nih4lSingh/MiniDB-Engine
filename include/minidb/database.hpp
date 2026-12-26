@@ -33,14 +33,14 @@ namespace minidb{
         void createIndex(const CreateIndexStatement& statement);
         void insertTable(const InsertStatement& statement);
         void selectTable(const SelectStatement& statement);
-        void createTableFile(const std::string& tableName) const;
+        void load();
+    private:
+        void createTableFile(const CreateTableStatement& statement) const;
         void appendRow(const std::string& tableName,
                     const std::vector<Token>& row) const;
         void appendIndex(const std::string& tableName,
                         const std::string& indexName,
                         const std::string& columnName) const;
-        void load();
-    private:
         std::map<std::string, Table> tables_;
     };
 

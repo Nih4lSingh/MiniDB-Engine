@@ -88,134 +88,70 @@ namespace minidb {
         return false;
     }
 
-    void Database::createTableFile(const string& tableName) const {
-        filesystem::create_directories("memory");
-
-        string filePath = "memory/" + tableName + ".db";
-
-        ofstream out(filePath, ios::binary | ios::noreplace);
-
-        if(!out){
-            throw DatabaseFileError(
-                "Could not create table file: " + filePath
-            );
-        }
-
-        const char marker[] = {'M', 'D', 'B', '3'};
-        out.write(marker, sizeof(marker));
-
-        auto writeString = [&out](const string& value) {
+    namespace {
+        void writeString(ostream& out, const string& value) {
             const uint64_t length = value.size();
-
-            out.write(
-                reinterpret_cast<const char*>(&length),
-                sizeof(length)
-            );
-            out.write(
-                value.data(),
-                static_cast<streamsize>(value.size())
-            );
-        };
-
-        writeString(tableName);
-        const auto& table = tables_.at(tableName);
-
-        const uint64_t columnCount = table.columns.size();
-        out.write(
-            reinterpret_cast<const char*>(&columnCount),
-            sizeof(columnCount)
-        );
-
-        for(const auto& column : table.columns){
-            writeString(column.name);
-            writeString(dataTypeName(column.type));
+            out.write(reinterpret_cast<const char*>(&length), sizeof(length));
+            out.write(value.data(), static_cast<streamsize>(length));
         }
-        out.close();
-        if(!out){
-            throw DatabaseFileError(
-                "Failed to write table file: " + filePath
-            );
+
+        void writeTableFile(const string& name, bool create, auto write) {
+            const string path = "memory/" + name + ".db";
+            error_code error;
+            if (create) {
+                filesystem::create_directories("memory", error);
+                if (error) throw DatabaseFileError("Cannot create memory directory: " + error.message());
+            }
+
+            const auto mode = create ? ios::out | ios::noreplace : ios::in | ios::out | ios::ate;
+            fstream out(path, ios::binary | mode);
+            if (!out) throw DatabaseFileError((create ? "Cannot create table file: " : "Cannot open table file: ") + path);
+            const streamoff originalSize = create ? 0 : static_cast<streamoff>(out.tellp());
+            if (!create && originalSize < 4) throw DatabaseFileError("Invalid table file: " + path);
+
+            try {
+                write(out);
+                out.close();
+                if (!out) throw DatabaseFileError("Failed to write table file: " + path);
+            } catch (...) {
+                if (out.is_open()) out.close();
+                if (create) filesystem::remove(path, error);
+                else filesystem::resize_file(path, originalSize, error);
+                if (error) throw DatabaseFileError("Failed to roll back " + path + ": " + error.message());
+                throw;
+            }
         }
+    }
+
+    void Database::createTableFile(const CreateTableStatement& statement) const {
+        writeTableFile(statement.tableName, true, [&](ostream& out) {
+            out.write("MDB3", 4);
+            writeString(out, statement.tableName);
+            const uint64_t columnCount = statement.columns.size();
+            out.write(reinterpret_cast<const char*>(&columnCount), sizeof(columnCount));
+            for (const auto& column : statement.columns) {
+                writeString(out, column.name);
+                writeString(out, dataTypeName(column.type));
+            }
+        });
     }
 
     void Database::appendRow(const string& tableName, const vector<Token>& row) const {
-
-        string filePath = "memory/" + tableName + ".db";
-
-        ofstream out(filePath, ios::binary | ios::app);
-
-        if(!out){
-            throw DatabaseFileError(
-                "Could not open table file: " + filePath
-            );
-        }
-
-        const uint8_t type = 1;
-        out.write(reinterpret_cast<const char*>(&type), sizeof(type));
-
-        auto writeString = [&out](const string& value) {
-            const uint64_t length = value.size();
-
-            out.write(
-                reinterpret_cast<const char*>(&length),
-                sizeof(length)
-            );
-            out.write(
-                value.data(),
-                static_cast<streamsize>(value.size())
-            );
-        };
-        
-        for(const auto& rowData : row){
-            writeString(valueTypeName(rowData.kind));
-            writeString(rowData.text);
-        }
-
-        out.close();
-        if(!out){
-            throw DatabaseFileError(
-                "Failed to append row: " + filePath
-            );
-        }
+        writeTableFile(tableName, false, [&](ostream& out) {
+            out.put(1);
+            for (const auto& cell : row) {
+                writeString(out, valueTypeName(cell.kind));
+                writeString(out, cell.text);
+            }
+        });
     }
 
     void Database::appendIndex(const string& tableName, const string& indexName, const string& columnName) const {
-
-        string filePath = "memory/" + tableName + ".db";
-
-        ofstream out(filePath, ios::binary | ios::app);
-
-        if(!out){
-            throw DatabaseFileError(
-                "Could not open table file: " + filePath
-            );
-        }
-
-        const uint8_t type = 2;
-        out.write(reinterpret_cast<const char*>(&type), sizeof(type));
-
-        auto writeString = [&out](const string& value) {
-            const uint64_t length = value.size();
-
-            out.write(
-                reinterpret_cast<const char*>(&length),
-                sizeof(length)
-            );
-            out.write(
-                value.data(),
-                static_cast<streamsize>(value.size())
-            );
-        };
-
-        writeString(indexName);
-        writeString(columnName);
-
-        out.close();
-        if(!out){
-            throw DatabaseFileError(
-                "Failed to append index: " + filePath
-            );
-        }
+        writeTableFile(tableName, false, [&](ostream& out) {
+            out.put(2);
+            writeString(out, indexName);
+            writeString(out, columnName);
+        });
     }
 
     void Database::load() {
@@ -379,10 +315,9 @@ namespace minidb {
             throw ExecutionError("Table already exists: " + statement.tableName);
         }
 
-        tables_.emplace(statement.tableName
-            ,Table{statement.columns, {}, 0, {}, {}});
-        
-        createTableFile(statement.tableName);
+        Table table{statement.columns, {}, 0, {}, {}};
+        createTableFile(statement);
+        tables_.emplace(statement.tableName, move(table));
     }
 
     void Database::createIndex(const CreateIndexStatement& statement){
@@ -424,10 +359,9 @@ namespace minidb {
             index->insert(key, rowId);
         }
 
+        appendIndex(statement.tableName,statement.indexName,statement.indexColumn);
         table.indexColumnMap[statement.indexName] = statement.indexColumn;
         table.indexes[statement.indexColumn] = move(index);
-
-        appendIndex(statement.tableName,statement.indexName,statement.indexColumn);
     }
 
     void Database::insertTable(const InsertStatement& statement){
@@ -492,8 +426,7 @@ namespace minidb {
             row[idx] = values[i];
         }
 
-        table.rows.push_back(row);
-        table.rowcount++;
+        vector<pair<BPlusTree*, double>> pendingKeys;
         for(const auto& indexEntry : table.indexColumnMap){
             const string& columnName = indexEntry.second;
 
@@ -508,10 +441,16 @@ namespace minidb {
             }
 
             double key = stod(row[columnIndex].text);
-            table.indexes[columnName]->insert(key, table.rowcount - 1);
+            pendingKeys.emplace_back(table.indexes.at(columnName).get(), key);
         }
 
-        appendRow(statement.tableName,row);
+        appendRow(statement.tableName, row);
+        const auto rowId = table.rows.size();
+        table.rows.push_back(move(row));
+        table.rowcount = table.rows.size();
+        for (const auto& [tree, key] : pendingKeys) {
+            tree->insert(key, rowId);
+        }
     }
 
     void Database::selectTable(const SelectStatement& statement){
