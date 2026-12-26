@@ -542,7 +542,22 @@ namespace minidb {
         bool decision = false;
         int LcolIndex = -1;
         int RcolIndex = -1;
-        if(statement.condition){
+        const bool nullCheck = statement.condition && statement.expression.kind != Where::Kind::Comparison;
+        if (statement.condition) {
+            if(statement.expression.LHS.kind == TokenKind::Identifier){
+                string name = statement.expression.LHS.text;
+                auto columnIt = find_if(table.columns.begin(), table.columns.end(),
+                    [&](const ColumnDefinition& column) {
+                        return column.name == name;
+                    });
+                if(columnIt == table.columns.end()){
+                    throw ExecutionError("Column '" + name + "' on the left side of WHERE does not exist in table '" + statement.tableName + "'.");
+                }
+                LcolIndex = columnIt - table.columns.begin();
+            }
+        }
+
+        if (statement.condition && !nullCheck) {
 
             if(statement.expression.LHS.kind != TokenKind::Identifier 
                 && statement.expression.LHS.kind != TokenKind::String
@@ -594,17 +609,7 @@ namespace minidb {
                 }
             }
 
-            if(statement.expression.LHS.kind == TokenKind::Identifier){
-                string name = statement.expression.LHS.text;
-                auto columnIt = find_if(table.columns.begin(), table.columns.end(),
-                    [&](const ColumnDefinition& column) {
-                        return column.name == name;
-                    });
-                if(columnIt == table.columns.end()){
-                    throw ExecutionError("Column '" + name + "' on the left side of WHERE does not exist in table '" + statement.tableName + "'.");
-                }
-                LcolIndex = columnIt - table.columns.begin();
-            }
+
 
             if(statement.expression.RHS.kind == TokenKind::Identifier){
                 string name = statement.expression.RHS.text;
@@ -685,7 +690,7 @@ namespace minidb {
             colIndex.push_back(idx);
         }
 
-        if (statement.condition){
+        if (statement.condition && !nullCheck) {
 
             BPlusTree::range lowerBound, upperBound;
 
@@ -857,7 +862,10 @@ namespace minidb {
         for (const auto& row : table.rows) {
             bool matches = true;
 
-            if (statement.condition) {
+            if (nullCheck) {
+                const auto& operand = LcolIndex >= 0 ? row[LcolIndex] : statement.expression.LHS;
+                matches = (operand.kind == TokenKind::Null) == (statement.expression.kind == Where::Kind::IsNull);
+            } else if (statement.condition) {
                 const auto& LHS = statement.expression.LHS;
                 const auto& RHS = statement.expression.RHS;
                 auto op = statement.expression.Operator.kind;

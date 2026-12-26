@@ -56,6 +56,12 @@ void parserTests() {
             parsed->select.expression.RHS.text == "-2.5", "incorrect SELECT parse");
     auto invalid = minidb::parseStatement(minidb::tokenize("SELECT FROM users;"));
     require(!invalid.has_value(), "invalid SELECT accepted");
+    auto check = minidb::parseStatement(minidb::tokenize("SELECT * FROM users WHERE score Is NoT NuLl;"));
+    require(check && check->select.expression.kind == minidb::Where::Kind::IsNotNull, "incorrect null check");
+    for (const auto* suffix : {"IS", "IS NOT", "IS 'NULL'", "IS NULL NULL", "= NULL"}) {
+        auto sql = std::string("SELECT * FROM users WHERE score ") + suffix + ";";
+        require(!minidb::parseStatement(minidb::tokenize(sql)), "invalid null check accepted");
+    }
     bool failed = false;
     try { minidb::tokenize("SELECT @;"); }
     catch (const minidb::TokenizeError&) { failed = true; }

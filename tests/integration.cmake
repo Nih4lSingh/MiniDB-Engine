@@ -63,6 +63,16 @@ if(NOT prefix EQUAL 0)
 endif()
 check_query("SELECT name FROM users WHERE id = 3;" "Cara")
 
+check_query("SELECT name FROM users WHERE score IS NULL;" "Cara")
+check_query("SELECT name FROM users WHERE score IS NOT NULL;" "Asha;Ben;Dina;Eva")
+check_query("CREATE TABLE checks (name TEXT, n INT, note TEXT);" "")
+check_query("INSERT INTO checks (name) VALUES ('Ben');" "")
+check_query("INSERT INTO checks VALUES ('Cara', 0, 'NULL');" "")
+check_query("SELECT name FROM checks WHERE note IS NULL;" "Ben")
+check_query("SELECT name FROM checks WHERE note IS NOT NULL;" "Cara")
+check_query("SELECT name FROM checks WHERE n IS NULL;" "Ben")
+check_query("SELECT name FROM checks WHERE n IS NOT NULL;" "Cara")
+
 # A row tag without any cells must fail during startup.
 string(ASCII 1 row_tag)
 file(APPEND "${users}" "${row_tag}")

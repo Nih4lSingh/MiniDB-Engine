@@ -36,9 +36,11 @@ namespace minidb {
     };
 
     struct Where{
-        minidb::Token LHS;
-        minidb::Token Operator;
-        minidb::Token RHS;
+        enum class Kind { Comparison, IsNull, IsNotNull };
+        Kind kind = Kind::Comparison;
+        minidb::Token LHS{};
+        minidb::Token Operator{};
+        minidb::Token RHS{};
     };
 
     struct SelectStatement {

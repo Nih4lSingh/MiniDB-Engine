@@ -63,7 +63,7 @@ Only Asha matches. Ben scored below 80, and Cara’s omitted score is `NULL`. Re
 | `SELECT` | Return all columns with `*` or list columns in the desired order. |
 | `WHERE` | Compare two columns or literals in either order with `=`, `!=`, `<`, `<=`, `>`, or `>=`. Numeric comparisons can mix `INT` and `FLOAT`. |
 
-Unquoted identifiers are normalized to lowercase. Single-quoted strings preserve case. A comparison skips rows where either operand resolves to `NULL`.
+Unquoted identifiers are normalized to lowercase. Single-quoted strings preserve case. Use `WHERE score IS NULL` or `WHERE score IS NOT NULL` to check for missing values. These checks scan the table because indexes omit nulls. A comparison skips rows where either operand resolves to `NULL`.
 
 ## Architecture
 
@@ -102,5 +102,5 @@ ctest --test-dir build-validation --output-on-failure
 The database must fit in memory. Numeric keys use `double`, so very large integers can lose precision. Each `WHERE` clause supports one comparison, and the parser rejects a literal `NULL` operand.
 
 - [x] Reduce write costs with incremental persistence.
-- [ ] Support `AND`, `OR`, and `IS NULL`.
+- [ ] Support `AND` and `OR`.
 - [ ] Strengthen file validation and error handling.

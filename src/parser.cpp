@@ -312,18 +312,29 @@ namespace minidb {
 
                 select.expression.LHS = parseOperand(tokens,i,end);
 
-                if (i >= end ||
-                    (tokens[i].kind != TokenKind::EqualTo &&
-                    tokens[i].kind != TokenKind::NotEqualTo &&
-                    tokens[i].kind != TokenKind::GreaterThan &&
-                    tokens[i].kind != TokenKind::GreaterThanEqual &&
-                    tokens[i].kind != TokenKind::LesserThan &&
-                    tokens[i].kind != TokenKind::LesserThanEqual)) {
-                    throw ParseError(i, "Expected operator in WHERE clause");
-                }
-                select.expression.Operator = tokens[i++];
+                if (i < end && tokens[i].kind == TokenKind::Identifier && tokens[i].text == "is") {
+                    ++i;
+                    bool negated = i < end && tokens[i].kind == TokenKind::Identifier && tokens[i].text == "not";
+                    if (negated) ++i;
+                    if (i >= end || tokens[i].kind != TokenKind::Null) {
+                        throw ParseError(i, negated ? "Expected NULL after IS NOT" : "Expected NULL or NOT NULL after IS");
+                    }
+                    ++i;
+                    select.expression.kind = negated ? Where::Kind::IsNotNull : Where::Kind::IsNull;
+                } else {
+                    if (i >= end ||
+                        (tokens[i].kind != TokenKind::EqualTo &&
+                        tokens[i].kind != TokenKind::NotEqualTo &&
+                        tokens[i].kind != TokenKind::GreaterThan &&
+                        tokens[i].kind != TokenKind::GreaterThanEqual &&
+                        tokens[i].kind != TokenKind::LesserThan &&
+                        tokens[i].kind != TokenKind::LesserThanEqual)) {
+                        throw ParseError(i, "Expected operator in WHERE clause");
+                    }
+                    select.expression.Operator = tokens[i++];
 
-                select.expression.RHS = parseOperand(tokens,i,end);
+                    select.expression.RHS = parseOperand(tokens,i,end);
+                }
             }
             
             if(i != end){
