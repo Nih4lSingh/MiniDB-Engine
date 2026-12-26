@@ -47,6 +47,29 @@ void treeTests() {
     }
 }
 
+void negativeNumberTests() {
+    using namespace minidb;
+    auto insert = parseStatement(tokenize("INSERT INTO readings VALUES (-17, -0.25);"));
+    require(insert && insert->insert.values.size() == 2, "negative INSERT rejected");
+    const auto& values = insert->insert.values;
+    require(values[0].kind == TokenKind::Number && values[0].text == "-17" &&
+            values[1].kind == TokenKind::Number && values[1].text == "-0.25",
+            "signed INSERT values changed");
+    auto select = parseStatement(tokenize("SELECT * FROM readings WHERE -0.25 < temp;"));
+    require(select && select->select.expression.LHS.text == "-0.25", "negative left operand");
+    for (auto sql : {"INSERT INTO readings VALUES (-);", "SELECT * FROM readings WHERE temp < --2;"})
+        require(!parseStatement(tokenize(sql)), "invalid sign accepted");
+
+    BPlusTree tree;
+    using Ids = std::vector<BPlusTree::RowId>;
+    std::size_t id = 0;
+    for (double key : {0.0, -0.25, 1.5, -10.0, -0.25, -0.5})
+        tree.insert(key, id++);
+    require(tree.findRange({-0.25, true}, {-0.25, true}) == Ids{1, 4}, "negative duplicate keys");
+    require(tree.findRange({-10, false}, {0, false}) == Ids{5, 1, 4}, "negative open range");
+    require(tree.findRange({-0.5, true}, {0, true}) == Ids{5, 1, 4, 0}, "range through zero");
+}
+
 void parserTests() {
     auto tokens = minidb::tokenize("SELECT name FROM users WHERE score >= -2.5;");
     auto parsed = minidb::parseStatement(tokens);
@@ -73,6 +96,7 @@ int main() {
     try {
         treeTests();
         parserTests();
+        negativeNumberTests();
         std::cout << "Unit tests passed\n";
         return 0;
     } catch (const std::exception& error) {

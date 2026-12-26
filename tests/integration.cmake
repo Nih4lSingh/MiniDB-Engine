@@ -16,7 +16,7 @@ function(check_query sql expected)
     if(NOT status EQUAL 0 OR NOT errors STREQUAL "")
         message(FATAL_ERROR "Query failed: ${sql}: ${status} ${errors}")
     endif()
-    foreach(name IN ITEMS Asha Ben Cara Dina Eva)
+    foreach(name IN ITEMS Asha Ben Cara Dina Eva cold cool zero warm missing extra)
         string(FIND "${output}" "'${name}'" position)
         if(name IN_LIST expected AND position EQUAL -1)
             message(FATAL_ERROR "Missing ${name} for ${sql}: ${output}")
@@ -72,6 +72,29 @@ check_query("SELECT name FROM checks WHERE note IS NULL;" "Ben")
 check_query("SELECT name FROM checks WHERE note IS NOT NULL;" "Cara")
 check_query("SELECT name FROM checks WHERE n IS NULL;" "Ben")
 check_query("SELECT name FROM checks WHERE n IS NOT NULL;" "Cara")
+
+# Each check starts a new process. Exercise scans, live indexes and rebuilt indexes.
+check_query("CREATE TABLE readings (n INT, temp FLOAT, label TEXT);
+INSERT INTO readings VALUES (-10, -7, 'cold');
+INSERT INTO readings VALUES (-2, -0.25, 'cool');
+INSERT INTO readings VALUES (0, 0, 'zero');
+INSERT INTO readings VALUES (3, 2.5, 'warm');
+INSERT INTO readings VALUES (4, NULL, 'missing');
+SELECT label FROM readings WHERE temp < 0;" "cold;cool")
+check_query("SELECT label FROM readings WHERE n <= -2;" "cold;cool")
+check_query("CREATE INDEX temp_idx ON readings (temp);
+CREATE INDEX n_idx ON readings (n);
+INSERT INTO readings VALUES (-1, -0.25, 'extra');
+SELECT label FROM readings WHERE temp = -0.25;" "cool;extra")
+check_query("SELECT label FROM readings WHERE temp = -0.25;" "cool;extra")
+check_query("SELECT label FROM readings WHERE temp < -0.25;" "cold")
+check_query("SELECT label FROM readings WHERE temp <= -0.25;" "cold;cool;extra")
+check_query("SELECT label FROM readings WHERE -0.25 < temp;" "warm;zero")
+check_query("SELECT label FROM readings WHERE temp >= -0.25;" "cool;extra;warm;zero")
+check_query("SELECT label FROM readings WHERE temp != -0.25;" "cold;warm;zero")
+check_query("SELECT label FROM readings WHERE n = -1;" "extra")
+check_query("SELECT label FROM readings WHERE -2 > n;" "cold")
+check_query("SELECT label FROM readings WHERE temp = -7.0;" "cold")
 
 # A row tag without any cells must fail during startup.
 string(ASCII 1 row_tag)
